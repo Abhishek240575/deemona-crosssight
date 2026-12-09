@@ -1,0 +1,12 @@
+# SYNTHETIC SAMPLE for trying CrossSight. Not real Informatica output; names, hosts and IDs are made up.
+2026-12-08 05:30:00.004 INFO [TaskflowEngine] Taskflow tf_Daily_Sales_Refresh started. Run ID: 99231045
+2026-12-08 05:30:00.010 INFO [TaskflowEngine] Runtime Environment: RE_PROD_EAST
+2026-12-08 05:30:00.512 INFO [Step:Load_Customers] Started data task mt_Load_Customers (run 99231046)
+2026-12-08 05:34:12.880 INFO [Step:Load_Customers] Data task mt_Load_Customers completed successfully. Success rows: 184220, Error rows: 0
+2026-12-08 05:34:13.020 INFO [Step:Load_Sales] Started data task mt_Load_Sales_Fact (run 99231047)
+2026-12-08 05:41:55.310 ERROR [Step:Load_Sales] Data task mt_Load_Sales_Fact failed. Error: [WRT_8229] Database errors occurred:
+Snowflake JDBC: SQL compilation error: Object 'ANALYTICS.SALES.FACT_SALES_STG' does not exist or not authorized.
+SQLSTATE=42S02
+2026-12-08 05:41:55.322 WARN [Step:Load_Sales] Step Load_Sales has no fault handler; taskflow will be suspended.
+2026-12-08 05:41:55.330 INFO [Step:Notify] Step skipped because a previous step failed.
+2026-12-08 05:41:55.402 ERROR [TaskflowEngine] Taskflow tf_Daily_Sales_Refresh suspended: step Load_Sales failed.

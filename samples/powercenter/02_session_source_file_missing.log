@@ -1,0 +1,9 @@
+# SYNTHETIC SAMPLE for trying CrossSight. Not real Informatica output; names, hosts and IDs are made up.
+2026-12-08 03:30:01 : INFO : (30112 | MAPPING) : (IS | IS_DW_PROD) : node02_dwprd : TM_6014 : Initializing session [s_m_STG_VENDOR_FEED] at [Tue Dec 08 03:30:01 2026].
+2026-12-08 03:30:01 : INFO : (30112 | MAPPING) : (IS | IS_DW_PROD) : node02_dwprd : TM_6686 : Folder: [DW_PROCUREMENT]
+2026-12-08 03:30:01 : INFO : (30112 | MAPPING) : (IS | IS_DW_PROD) : node02_dwprd : TM_6685 : Workflow: [wf_VENDOR_FEED] Run Instance Name: [] Run Id: [77344]
+2026-12-08 03:30:01 : INFO : (30112 | MAPPING) : (IS | IS_DW_PROD) : node02_dwprd : TM_6101 : Mapping name: m_STG_VENDOR_FEED.
+2026-12-08 03:30:02 : INFO : (30112 | READER_1_1_1) : (IS | IS_DW_PROD) : node02_dwprd : BLKR_16003 : Initialization completed successfully.
+2026-12-08 03:30:02 : ERROR : (30112 | READER_1_1_1) : (IS | IS_DW_PROD) : node02_dwprd : FR_3000 : Error opening file [/data/infa/SrcFiles/vendor/vendor_feed_20261208.dat]. Operating system error message [No such file or directory].
+2026-12-08 03:30:02 : ERROR : (30112 | READER_1_1_1) : (IS | IS_DW_PROD) : node02_dwprd : BLKR_16034 : ERROR: Initialization failed.
+2026-12-08 03:30:02 : INFO : (30112 | MAPPING) : (IS | IS_DW_PROD) : node02_dwprd : TM_6020 : Session [s_m_STG_VENDOR_FEED] completed with failure.

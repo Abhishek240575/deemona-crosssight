@@ -96,6 +96,7 @@ _EXTERNAL_CODE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(SQL\d{4,5}[NCW])\b"), "DB2-{0}"),
     (re.compile(r"SQLSTATE\s*[=:]?\s*\[?([0-9A-Z]{5})\b"), "SQLSTATE-{0}"),
     (re.compile(r"\[Teradata Database\]\s*\[Error (\d+)\]"), "TD-{0}"),
+    (re.compile(r"\bHTTP(?:/\d(?:\.\d)?)?\s+([45]\d\d)\b"), "HTTP-{0}"),
     (re.compile(r"\b((?:java|javax|org|com|net)\.[\w$]+(?:\.[\w$]+)*(?:Exception|Error))\b"), "{0}"),
 ]
 
@@ -155,11 +156,17 @@ def _match_header(line: str) -> tuple[HeaderPattern, re.Match[str]] | None:
     return None
 
 
+_HINTS = {p.name: p.platform_hint for p in HEADER_PATTERNS}
+_EMBEDDED_CODE = re.compile(r"\[(" + _CODE + r")\]")
+
+
 def detect_platform(text: str, layout_counts: dict[str, int]) -> Platform:
-    iics_markers = ("IICS", "Informatica Intelligent Cloud", "Secure Agent", "IDMC", "Data Integration Server")
-    if layout_counts.get("iics_session", 0) > 0 or any(m in text[:200_000] for m in iics_markers):
+    iics_markers = ("IICS", "Informatica Intelligent Cloud", "Secure Agent", "IDMC", "Data Integration Server", "Taskflow", "Runtime Environment")
+    if any(m in text[:200_000] for m in iics_markers):
         return Platform.IICS
-    return Platform.POWERCENTER
+    iics = sum(n for name, n in layout_counts.items() if _HINTS.get(name) is Platform.IICS)
+    pc = sum(n for name, n in layout_counts.items() if _HINTS.get(name) is Platform.POWERCENTER)
+    return Platform.IICS if iics > pc else Platform.POWERCENTER
 
 
 def parse_log(text: str, platform: Platform | None = None) -> ParsedLog:
@@ -211,6 +218,11 @@ def parse_log(text: str, platform: Platform | None = None) -> ParsedLog:
 
     for n, event in enumerate(events, start=1):
         event.evidence_id = f"E{n}"
+        if event.code is None:
+            # e.g. "Data task X failed. Error: [WRT_8229] Database errors occurred"
+            m = _EMBEDDED_CODE.search(event.message.split("\n", 1)[0])
+            if m:
+                event.code = m.group(1)
         event.external_codes = extract_external_codes(event.message)
 
     detected = platform or detect_platform(text, layout_counts)

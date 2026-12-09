@@ -1,0 +1,12 @@
+# SYNTHETIC SAMPLE for trying CrossSight. Not real Informatica output; names, hosts and IDs are made up.
+2026-12-08 09:00:00.051 INFO [TaskManager] Mapping task mt_Pull_FX_Rates started. Run ID: 402377
+2026-12-08 09:00:00.055 INFO [TaskManager] Mapping: m_Pull_FX_Rates
+2026-12-08 09:00:00.060 INFO [TaskManager] Secure Agent: sa-prod-east-01
+2026-12-08 09:00:01.210 INFO [RestV2Connector] GET https://api.fx-provider.example.com/v2/rates?base=USD (timeout 60s, retries 3)
+2026-12-08 09:00:01.904 WARN [RestV2Connector] HTTP 503 Service Unavailable from api.fx-provider.example.com; retry 1 of 3 in 30s
+2026-12-08 09:00:32.611 WARN [RestV2Connector] HTTP 503 Service Unavailable from api.fx-provider.example.com; retry 2 of 3 in 30s
+2026-12-08 09:01:03.288 WARN [RestV2Connector] HTTP 503 Service Unavailable from api.fx-provider.example.com; retry 3 of 3 in 30s
+2026-12-08 09:01:33.990 ERROR [RestV2Connector] Request failed after 3 retries: HTTP 503 Service Unavailable. Response body: {"error":"maintenance","message":"Scheduled maintenance until 10:00 UTC"}
+2026-12-08 09:01:34.002 ERROR [Reader] READER_1_1_1 failed to read from source Rates_API
+2026-12-08 09:01:34.040 INFO [Stats] Source rows read: 0, Target rows written: 0, Rejected rows: 0
+2026-12-08 09:01:34.100 ERROR [TaskManager] Mapping task mt_Pull_FX_Rates failed with status FAILED.
