@@ -31,9 +31,9 @@ def test_unknown_evidence_ids_are_removed_and_force_review(fixture_text):
         return fake_analysis(bad=("E999",)), "claude-opus-5-5", 100, 50
 
     outcome = analyze("msg", evidence, call=call)
-    assert outcome.result.hypotheses[0].supporting_evidence_ids == ["E11"]
+    assert outcome.result.root_cause.evidence_ids == ["E11"]
     assert any("E999" in w for w in outcome.warnings)
-    assert any("hypothesis index 7" in w for w in outcome.warnings)
+    assert any("missing alternative 7" in w for w in outcome.warnings)
     assert len(outcome.result.verification_checks) == 1
     assert outcome.result.human_review.required is True
 
@@ -45,3 +45,19 @@ def test_clean_analysis_has_no_warnings(fixture_text):
     outcome = analyze("msg", parsed.events, call=lambda s, u: (result, "claude-opus-5-5", 1, 1))
     assert outcome.warnings == []
     assert outcome.result.human_review.required is False
+
+
+def test_unsupported_labels_are_corrected(fixture_text):
+    parsed = parse_log(fixture_text("pc_session_unique_constraint.log"))
+    result = fake_analysis(support=(), bad=("E404",))
+    result.root_cause.reasoning[0].evidence_ids = ["E777"]
+    outcome = analyze("msg", parsed.events, call=lambda s, u: (result, "m", 1, 1))
+    rc = outcome.result.root_cause
+    assert rc.evidence_status == "probable"
+    assert rc.reasoning[0].basis == "general_knowledge"
+    assert outcome.result.human_review.required
+
+
+def test_schema_has_no_numeric_confidence():
+    from app.analysis.schema import RootCauseAnalysis
+    assert "confidence" not in str(RootCauseAnalysis.model_json_schema())

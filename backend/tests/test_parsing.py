@@ -132,3 +132,29 @@ def test_settings_normalise_hosting_urls(monkeypatch):
     assert s.database_url == "postgresql+psycopg://u:p@h:5432/db"
     assert s.cors_origins == "https://crosssight-web.onrender.com,http://localhost:3000"
     assert Settings(database_url="postgres://u@h/db").database_url == "postgresql+psycopg://u@h/db"
+
+
+def test_idmc_agent_layout_skips_comments_and_reads_facts():
+    parsed = parse_log(load("idmc_agent_connect_timeout.log"))
+    assert parsed.format == "generic_ts_level"
+    assert parsed.platform is Platform.IICS
+    assert parsed.comment_lines == 2
+    assert all(not e.message.startswith("#") for e in parsed.events)
+    assert parsed.events[0].line_start == 3
+    f = parsed.facts
+    assert f["task"] == "MT_LOAD_CUSTOMER_DIM"
+    assert f["mapping"] == "m_LOAD_CUSTOMER_DIM"
+    assert f["runtime_environment"] == "IDMC_RUNTIME_PROD_01"
+    assert f["secure_agent"] == "IDMC_SECURE_AGENT_01"
+    assert f["run_id"] == "88213"
+    assert (f["rows_read"], f["rows_written"], f["rows_rejected"]) == ("0", "0", "0")
+    assert f["run_status"] == "failed"
+    primary = select_primary_error(parsed)
+    assert primary.external_codes == ["ORA-12170"] and primary.line_start == 9
+    assert primary.thread == "OracleConnector"
+    assert preliminary_category(parsed, primary) == "database_connectivity"
+
+
+def test_comment_lines_ignored_in_plain_text_fallback():
+    parsed = parse_log("# ERROR this is only a comment\nJob failed: ORA-12541\n")
+    assert len(parsed.events) == 1 and parsed.events[0].line_start == 2

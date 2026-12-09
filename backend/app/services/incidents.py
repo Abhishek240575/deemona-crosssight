@@ -50,47 +50,34 @@ def _title(t: Triage, metadata: dict[str, str], filename: str | None) -> str:
     return f"{subject}: {code} {what}".strip()[:300]
 
 
-def create_incident(
-    db: Session,
-    *,
-    text: str,
-    platform: Platform | None,
-    source: str,
-    filename: str | None = None,
-    metadata: dict[str, str] | None = None,
-    connector_id: uuid.UUID | None = None,
-    external_ref: str | None = None,
-) -> Incident:
-    metadata = metadata or {}
-    t = triage(text, platform)
+_SOURCE_META_KEYS = {"workflow", "session", "folder", "task", "run_id", "occurred_at", "iics_activity_error", "iics_task_type"}
+
+
+def apply_triage(incident: Incident, t: Triage, metadata: dict[str, str]) -> None:
+    """Write the deterministic parse/triage results onto the incident. Used at ingest and again
+    before each analysis, so incidents pick up parser improvements when re-analysed."""
     facts = {**t.parsed.facts, **{k: v for k, v in metadata.items() if v}}
     fp = fingerprint(t.parsed.platform.value, t.primary)
-    incident = Incident(
-        title=_title(t, metadata, filename),
-        platform=t.parsed.platform.value,
-        source=source,
-        status="new",
-        connector_id=connector_id,
-        external_ref=external_ref,
-        workflow=facts.get("workflow"),
-        session=facts.get("session") or facts.get("task"),
-        mapping=facts.get("mapping"),
-        folder=facts.get("folder"),
-        run_id=facts.get("run_id"),
-        occurred_at=facts.get("occurred_at") or facts.get("first_timestamp"),
-        facts=facts,
-        log_filename=filename,
-        raw_log=text,
-        log_format=t.parsed.format,
-        total_lines=t.parsed.total_lines,
-        primary_evidence_id=t.primary.evidence_id if t.primary else None,
-        primary_error_code=(t.primary.code or (t.primary.external_codes[0] if t.primary.external_codes else None)) if t.primary else None,
-        primary_error_message=t.primary.message if t.primary else None,
-        external_codes=t.primary.external_codes if t.primary else [],
-        preliminary_category=t.category,
-        fingerprint=fp.key if fp else None,
-        normalized_error=fp.normalized_error if fp else None,
+    incident.platform = t.parsed.platform.value
+    incident.workflow = facts.get("workflow")
+    incident.session = facts.get("session") or facts.get("task")
+    incident.mapping = facts.get("mapping")
+    incident.folder = facts.get("folder")
+    incident.run_id = facts.get("run_id")
+    incident.occurred_at = facts.get("occurred_at") or facts.get("first_timestamp")
+    incident.facts = facts
+    incident.log_format = t.parsed.format
+    incident.total_lines = t.parsed.total_lines
+    incident.primary_evidence_id = t.primary.evidence_id if t.primary else None
+    incident.primary_error_code = (
+        (t.primary.code or (t.primary.external_codes[0] if t.primary.external_codes else None)) if t.primary else None
     )
+    incident.primary_error_message = t.primary.message if t.primary else None
+    incident.external_codes = t.primary.external_codes if t.primary else []
+    incident.preliminary_category = t.category
+    incident.fingerprint = fp.key if fp else None
+    incident.normalized_error = fp.normalized_error if fp else None
+    incident.events.clear()
     for e in t.evidence:
         incident.events.append(
             LogEventRow(
@@ -105,6 +92,32 @@ def create_incident(
                 external_codes=e.external_codes,
             )
         )
+
+
+def create_incident(
+    db: Session,
+    *,
+    text: str,
+    platform: Platform | None,
+    source: str,
+    filename: str | None = None,
+    metadata: dict[str, str] | None = None,
+    connector_id: uuid.UUID | None = None,
+    external_ref: str | None = None,
+) -> Incident:
+    metadata = metadata or {}
+    t = triage(text, platform)
+    incident = Incident(
+        title=_title(t, metadata, filename),
+        source=source,
+        status="new",
+        connector_id=connector_id,
+        external_ref=external_ref,
+        log_filename=filename,
+        raw_log=text,
+        facts={},
+    )
+    apply_triage(incident, t, metadata)
     db.add(incident)
     db.commit()
     db.refresh(incident)
@@ -120,6 +133,14 @@ def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = N
     db.commit()
 
     t = triage(incident.raw_log, Platform(incident.platform))
+    # Re-apply the current parser's results so incidents pick up parser improvements, keeping
+    # the values that came from the uploader or the source system. Old rows go first: the
+    # (incident, evidence_id) index is unique.
+    source_meta = {k: v for k, v in (incident.facts or {}).items() if k in _SOURCE_META_KEYS and v}
+    incident.events.clear()
+    db.flush()
+    apply_triage(incident, t, source_meta)
+    db.flush()
     similar = find_similar(db, incident)
     user_message = build_user_message(
         platform=incident.platform,

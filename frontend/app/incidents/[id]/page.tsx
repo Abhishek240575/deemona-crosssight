@@ -63,63 +63,154 @@ function EventCard({ e, incident, highlighted }: { e: EvidenceEvent; incident: I
   );
 }
 
+const STATUS_TEXT: Record<string, string> = {
+  confirmed: "Confirmed by the log",
+  probable: "Probable",
+  possible: "Possible",
+  insufficient_evidence: "Insufficient evidence",
+};
+
+const FACT_ORDER = [
+  "task", "workflow", "session", "mapping", "folder", "repository", "runtime_environment", "secure_agent",
+  "integration_service", "run_id", "run_status", "rows_read", "rows_written", "rows_rejected",
+];
+
+const KEY_INFO = /(start|initiali|connect|rows|complet|status|abort|terminat|rolling back|commit)/i;
+
+function firstLine(s: string) {
+  return s.split("\n", 1)[0];
+}
+
+function LogProves({ incident, a, onPick }: { incident: IncidentDetail; a: RootCauseAnalysis | null; onPick: (id: string) => void }) {
+  const byId = new Map(incident.events.map((e) => [e.evidence_id, e]));
+  const primaryIds = a?.primary_error.evidence_ids.length ? a.primary_error.evidence_ids : incident.primary_evidence_id ? [incident.primary_evidence_id] : [];
+  const primary = primaryIds.map((id) => byId.get(id)).filter((e): e is EvidenceEvent => !!e);
+  const consequenceIds = new Set((a?.consequences ?? []).flatMap((c) => c.evidence_ids));
+  const timeline = incident.events.filter(
+    (e) => e.severity !== "INFO" && e.severity !== "DEBUG" || primaryIds.includes(e.evidence_id) || KEY_INFO.test(firstLine(e.message)),
+  );
+  const facts = FACT_ORDER.filter((k) => incident.facts[k]).map((k) => [k, incident.facts[k]] as const);
+  const role = (e: EvidenceEvent) =>
+    primaryIds.includes(e.evidence_id) ? <span className="badge sev-high">root error</span>
+    : consequenceIds.has(e.evidence_id) ? <span className="badge">consequence</span>
+    : e.severity === "ERROR" || e.severity === "FATAL" ? <span className="badge st-analysis_failed">error</span>
+    : e.severity === "WARNING" ? <span className="badge sev-medium">warning</span>
+    : <span className="muted">context</span>;
+
+  return (
+    <div className="panel">
+      <h2>What the log proves</h2>
+      <p className="muted" style={{ marginTop: 0 }}>Quoted straight from the log by CrossSight's parser. Only the "consequence" labels come from the analysis.</p>
+
+      <h3>Primary error{a && a.primary_error.evidence_ids[0] !== incident.primary_evidence_id && incident.primary_evidence_id ? <span className="muted" style={{ fontWeight: 400 }}> (chosen by the analysis; the parser picked {incident.primary_evidence_id})</span> : null}</h3>
+      {primary.length === 0 && <p className="muted">The log has no warning or error records.</p>}
+      {primary.map((e) => (
+        <div key={e.evidence_id} className="quote">
+          <div className="row" style={{ gap: 8, marginBottom: 4 }}>
+            <button type="button" className="chip" onClick={() => onPick(e.evidence_id)}>{e.evidence_id}</button>
+            <span className="muted" style={{ fontSize: 12 }}>{e.line_start === e.line_end ? `line ${e.line_start}` : `lines ${e.line_start}-${e.line_end}`}{e.timestamp ? ` · ${e.timestamp}` : ""}{e.thread ? ` · ${e.thread}` : ""}</span>
+            {e.code && <code>{e.code}</code>}
+            {e.external_codes.map((c) => <span key={c} className="badge">{c}</span>)}
+          </div>
+          <pre>{e.message}</pre>
+        </div>
+      ))}
+
+      {facts.length > 0 && (
+        <>
+          <h3 style={{ marginTop: 14 }}>Run</h3>
+          <dl className="facts inline">
+            {facts.map(([k, v]) => (<Fragment key={k}><dt>{label(k)}</dt><dd>{v}</dd></Fragment>))}
+          </dl>
+        </>
+      )}
+
+      <h3 style={{ marginTop: 14 }}>Failure sequence</h3>
+      <table className="timeline">
+        <thead><tr><th>Time</th><th>Log</th><th>Code</th><th>Message</th><th>Role</th></tr></thead>
+        <tbody>
+          {timeline.map((e) => (
+            <tr key={e.evidence_id} className={primaryIds.includes(e.evidence_id) ? "root" : undefined}>
+              <td className="muted" style={{ whiteSpace: "nowrap" }}>{e.timestamp ?? "-"}</td>
+              <td style={{ whiteSpace: "nowrap" }}><button type="button" className="chip" onClick={() => onPick(e.evidence_id)}>{e.evidence_id}</button><span className="muted" style={{ fontSize: 12 }}>L{e.line_start}</span></td>
+              <td><code>{e.code ?? e.external_codes[0] ?? ""}</code>{e.thread ? <div className="muted" style={{ fontSize: 11 }}>{e.thread}</div> : null}</td>
+              <td><code style={{ whiteSpace: "pre-wrap" }}>{firstLine(e.message)}</code></td>
+              <td>{role(e)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {a && a.consequences.length > 0 && (
+        <>
+          <h3 style={{ marginTop: 14 }}>Errors that follow from the primary error</h3>
+          <ul style={{ margin: 0 }}>
+            {a.consequences.map((c, i) => (
+              <li key={i}><EvidenceChips ids={c.evidence_ids} onPick={onPick} /> {c.explanation}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Checks({ checks }: { checks: RootCauseAnalysis["verification_checks"] }) {
+  if (!checks.length) return null;
+  return (
+    <ul style={{ margin: 0 }}>
+      {checks.map((c, j) => (
+        <li key={j}>
+          <b>{c.check}</b>
+          <pre style={{ background: "#f3f4f6", padding: 6, borderRadius: 4, margin: "4px 0" }}>{c.how}</pre>
+          <span className="muted">If confirmed: {c.expected_if_confirmed}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function AnalysisView({ a, onPick }: { a: RootCauseAnalysis; onPick: (id: string) => void }) {
+  const rc = a.root_cause;
+  const fromLog = rc.reasoning.filter((r) => r.basis === "log");
+  const fromKnowledge = rc.reasoning.filter((r) => r.basis === "general_knowledge");
   return (
     <>
       <div className="panel">
-        {a.human_review.required && (
-          <div className="banner warn">
-            <b>Human review required.</b>
-            <ul style={{ margin: "4px 0 0" }}>{a.human_review.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
-          </div>
-        )}
+        <h2>Analysis</h2>
         <div className="row" style={{ marginBottom: 8 }}>
+          <span className={`badge ev-${rc.evidence_status}`}>{STATUS_TEXT[rc.evidence_status] ?? rc.evidence_status}</span>
           <span className={`badge sev-${a.severity}`}>{a.severity}</span>
           <span className="badge">{label(a.category)}</span>
         </div>
-        <p style={{ marginTop: 0 }}>{a.summary}</p>
-        <p className="muted" style={{ fontSize: 12 }}>Severity: {a.severity_rationale}</p>
-        <h3>Primary error</h3>
-        <div><code>{a.primary_error.code}</code> {a.primary_error.message} <EvidenceChips ids={a.primary_error.evidence_ids} onPick={onPick} /></div>
+        <h3>Root cause</h3>
+        <p style={{ marginTop: 0, fontSize: 15 }}>{rc.statement} <EvidenceChips ids={rc.evidence_ids} onPick={onPick} /></p>
+
+        {fromLog.length > 0 && (
+          <>
+            <h3>Shown by the log</h3>
+            <ul>{fromLog.map((r, i) => <li key={i}>{r.statement} <EvidenceChips ids={r.evidence_ids} onPick={onPick} /></li>)}</ul>
+          </>
+        )}
+        {fromKnowledge.length > 0 && (
+          <>
+            <h3>From general product knowledge <span className="badge">not in this log</span></h3>
+            <ul>{fromKnowledge.map((r, i) => <li key={i}>{r.statement}{r.evidence_ids.length > 0 && <> <EvidenceChips ids={r.evidence_ids} onPick={onPick} /></>}</li>)}</ul>
+          </>
+        )}
+
+        {a.verification_checks.some((c) => c.applies_to === -1) && (
+          <>
+            <h3>How to confirm</h3>
+            <Checks checks={a.verification_checks.filter((c) => c.applies_to === -1)} />
+          </>
+        )}
+
+        <p className="muted" style={{ fontSize: 12 }}>Summary: {a.summary}</p>
+        <p className="muted" style={{ fontSize: 12 }}>Severity {a.severity}: {a.severity_rationale}</p>
       </div>
 
       <div className="panel">
-        <h2>Hypotheses</h2>
-        {a.hypotheses.map((h, i) => (
-          <div className="hyp" key={i}>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <b>{i + 1}. {h.title}</b>
-              <span className="row" style={{ gap: 8 }}>
-                <span className="badge">{h.likelihood}</span>
-                <span className="bar" title={`${Math.round(h.confidence * 100)}%`}><span style={{ width: `${h.confidence * 100}%` }} /></span>
-                <span className="muted">{Math.round(h.confidence * 100)}%</span>
-              </span>
-            </div>
-            <p style={{ margin: "6px 0" }}>{h.explanation}</p>
-            <div style={{ fontSize: 12 }}>
-              Supporting: <EvidenceChips ids={h.supporting_evidence_ids} onPick={onPick} />
-              {h.contradicting_evidence_ids.length > 0 && <> · Contradicting: <EvidenceChips ids={h.contradicting_evidence_ids} onPick={onPick} contra /></>}
-            </div>
-            {a.verification_checks.filter((c) => c.hypothesis_index === i).length > 0 && (
-              <div style={{ marginTop: 8 }}>
-                <h3>How to verify</h3>
-                <ul style={{ margin: 0 }}>
-                  {a.verification_checks.filter((c) => c.hypothesis_index === i).map((c, j) => (
-                    <li key={j}>
-                      <b>{c.check}</b>
-                      <pre style={{ background: "#f3f4f6", padding: 6, borderRadius: 4, margin: "4px 0" }}>{c.how}</pre>
-                      <span className="muted">If confirmed: {c.expected_if_confirmed}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-
-      <div className="panel">
-        <h2>Remediation</h2>
+        <h2>Fix</h2>
         <ol>
           {a.remediation.map((r, i) => (
             <li key={i} style={{ marginBottom: 4 }}>
@@ -129,21 +220,32 @@ function AnalysisView({ a, onPick }: { a: RootCauseAnalysis; onPick: (id: string
             </li>
           ))}
         </ol>
-        <h3>Prevention</h3>
-        <ul>{a.prevention.map((p, i) => <li key={i}>{p}</li>)}</ul>
-        {a.missing_information.length > 0 && (
-          <>
-            <h3>Missing information</h3>
-            <ul>{a.missing_information.map((m, i) => <li key={i}>{m}</li>)}</ul>
-          </>
-        )}
-        {a.similar_incident_notes && (
-          <>
-            <h3>Related past incidents</h3>
-            <p>{a.similar_incident_notes}</p>
-          </>
-        )}
+        {a.prevention.length > 0 && (<><h3>Prevention</h3><ul>{a.prevention.map((p, i) => <li key={i}>{p}</li>)}</ul></>)}
+        {a.missing_information.length > 0 && (<><h3>Not in the log, would settle the cause</h3><ul>{a.missing_information.map((m, i) => <li key={i}>{m}</li>)}</ul></>)}
+        {a.similar_incident_notes && (<><h3>Related past incidents</h3><p>{a.similar_incident_notes}</p></>)}
       </div>
+
+      {a.alternatives.length > 0 && (
+        <details className="panel">
+          <summary><b>Other possible causes the log can't rule out ({a.alternatives.length})</b></summary>
+          {a.alternatives.map((h, i) => (
+            <div className="hyp" key={i} style={{ marginTop: 10 }}>
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <b>{h.title}</b>
+                <span className={`badge str-${h.evidence_strength}`}>{h.evidence_strength} evidence</span>
+              </div>
+              <p style={{ margin: "6px 0" }}>{h.explanation}</p>
+              <div style={{ fontSize: 12 }}>
+                Supported by: <EvidenceChips ids={h.supporting_evidence_ids} onPick={onPick} />
+                {h.contradicting_evidence_ids.length > 0 && <> · Contradicted by: <EvidenceChips ids={h.contradicting_evidence_ids} onPick={onPick} contra /></>}
+              </div>
+              {a.verification_checks.some((c) => c.applies_to === i) && (
+                <div style={{ marginTop: 8 }}><h3>How to check</h3><Checks checks={a.verification_checks.filter((c) => c.applies_to === i)} /></div>
+              )}
+            </div>
+          ))}
+        </details>
+      )}
     </>
   );
 }
@@ -178,13 +280,17 @@ export default function IncidentPage() {
 
   const pick = (eid: string) => {
     setHighlight(eid);
-    document.getElementById(`ev-${eid}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => document.getElementById(`ev-${eid}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   };
 
   if (error) return <div className="banner err">Could not load incident: {error}</div>;
   if (!incident) return <div className="muted">Loading...</div>;
 
   const analysis = incident.latest_analysis;
+  const raw = analysis?.result ?? null;
+  // Analyses made before the evidence-first format have no root_cause.
+  const result = raw && "root_cause" in raw ? (raw as RootCauseAnalysis) : null;
+  const legacy = !!raw && !result;
   const facts = Object.entries(incident.facts).filter(([, v]) => v);
 
   return (
@@ -220,30 +326,38 @@ export default function IncidentPage() {
               <ul style={{ margin: "4px 0 0" }}>{analysis.validation_warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
             </div>
           ) : null}
-          {analysis?.result ? (
-            <AnalysisView a={analysis.result} onPick={pick} />
+          {result?.human_review.required && (
+            <div className="banner warn">
+              <b>Needs a person to check.</b>
+              <ul style={{ margin: "4px 0 0" }}>{result.human_review.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+            </div>
+          )}
+
+          <LogProves incident={incident} a={result} onPick={pick} />
+
+          {result ? (
+            <AnalysisView a={result} onPick={pick} />
+          ) : legacy ? (
+            <div className="banner info">This incident's analysis was made with an earlier report format. Click <b>Re-run analysis</b> for the evidence-first report.</div>
           ) : (
             incident.status !== "analyzing" && (
-              <div className="panel">
-                <h2>Parser findings</h2>
-                <p>Primary error: <code>{incident.primary_error_code ?? "none"}</code> · preliminary category {label(incident.preliminary_category)}</p>
-                <pre>{incident.primary_error_message}</pre>
-              </div>
+              <div className="banner info">No analysis yet. Preliminary category from the parser: {label(incident.preliminary_category)}.</div>
             )
           )}
 
-          <div className="panel">
-            <h2>Evidence</h2>
-            <p className="muted" style={{ marginTop: 0 }}>Warnings, errors and surrounding context extracted from the log. Click an id anywhere on this page to jump here.</p>
-            {incident.events.map((e) => (
-              <EventCard key={e.evidence_id} e={e} incident={incident} highlighted={highlight === e.evidence_id} />
-            ))}
-          </div>
+          <details className="panel" open={!!highlight}>
+            <summary><b>All extracted log records ({incident.events.length})</b> <span className="muted">· click any id on this page to open it here</span></summary>
+            <div style={{ marginTop: 10 }}>
+              {incident.events.map((e) => (
+                <EventCard key={e.evidence_id} e={e} incident={incident} highlighted={highlight === e.evidence_id} />
+              ))}
+            </div>
+          </details>
         </div>
 
         <div>
           <div className="panel">
-            <h2>Run facts</h2>
+            <h2>All run facts</h2>
             <dl className="facts">
               {facts.map(([k, v]) => (<Fragment key={k}><dt>{label(k)}</dt><dd>{v}</dd></Fragment>))}
               {incident.fingerprint && (<><dt>fingerprint</dt><dd>{incident.fingerprint}</dd></>)}

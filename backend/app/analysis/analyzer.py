@@ -71,37 +71,54 @@ def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | 
 
 
 def validate_evidence(result: RootCauseAnalysis, known_ids: set[str]) -> list[str]:
-    """Remove citations of evidence ids that were not in the input and report each one."""
+    """Remove citations of evidence ids that were not in the input, and keep the evidence
+    labels honest: a claim marked as shown by the log must cite the log. Reports each fix."""
     warnings: list[str] = []
 
     def clean(ids: list[str], where: str) -> list[str]:
         kept = []
         for i in ids:
             if i in known_ids:
-                kept.append(i)
+                if i not in kept:
+                    kept.append(i)
             else:
                 warnings.append(f"Removed unknown evidence id {i!r} cited in {where}.")
         return kept
 
-    result.primary_error.evidence_ids = clean(result.primary_error.evidence_ids, "primary_error")
-    for n, h in enumerate(result.hypotheses):
-        h.supporting_evidence_ids = clean(h.supporting_evidence_ids, f"hypothesis {n + 1}")
-        h.contradicting_evidence_ids = clean(h.contradicting_evidence_ids, f"hypothesis {n + 1}")
-        h.confidence = min(1.0, max(0.0, h.confidence))
-        if not h.supporting_evidence_ids and h.likelihood == "probable":
-            warnings.append(f"Hypothesis {n + 1} is marked probable but cites no valid evidence.")
+    result.primary_error.evidence_ids = clean(result.primary_error.evidence_ids, "the primary error")
+    if not result.primary_error.evidence_ids:
+        warnings.append("The primary error cites no valid log record.")
+
+    for n, c in enumerate(result.consequences):
+        c.evidence_ids = clean(c.evidence_ids, f"consequence {n + 1}")
+    result.consequences = [c for c in result.consequences if c.evidence_ids]
+
+    rc = result.root_cause
+    rc.evidence_ids = clean(rc.evidence_ids, "the root cause")
+    for n, step in enumerate(rc.reasoning):
+        step.evidence_ids = clean(step.evidence_ids, f"reasoning step {n + 1}")
+        if step.basis == "log" and not step.evidence_ids:
+            step.basis = "general_knowledge"
+            warnings.append(f"Reasoning step {n + 1} claimed to come from the log but cites no log record; relabelled as general knowledge.")
+    if rc.evidence_status == "confirmed" and not rc.evidence_ids:
+        rc.evidence_status = "probable"
+        warnings.append("Root cause was marked confirmed but cites no log record; downgraded to probable.")
+
+    for n, a in enumerate(result.alternatives):
+        a.supporting_evidence_ids = clean(a.supporting_evidence_ids, f"alternative {n + 1}")
+        a.contradicting_evidence_ids = clean(a.contradicting_evidence_ids, f"alternative {n + 1}")
+
     valid_checks = []
     for c in result.verification_checks:
-        if 0 <= c.hypothesis_index < len(result.hypotheses):
+        if c.applies_to == -1 or 0 <= c.applies_to < len(result.alternatives):
             valid_checks.append(c)
         else:
-            warnings.append(f"Dropped verification check with out-of-range hypothesis index {c.hypothesis_index}.")
+            warnings.append(f"Dropped verification check pointing at missing alternative {c.applies_to}.")
     result.verification_checks = valid_checks
-    if not result.hypotheses:
-        warnings.append("Analysis contains no hypotheses.")
+
     if warnings and not result.human_review.required:
         result.human_review.required = True
-        result.human_review.reasons.append("Automatic validation found problems with the analysis' evidence citations.")
+        result.human_review.reasons.append("Automatic checks had to correct the analysis' evidence citations.")
     return warnings
 
 

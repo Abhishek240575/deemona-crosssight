@@ -14,11 +14,12 @@ export type EvidenceEvent = {
   external_codes: string[];
 };
 
-export type Hypothesis = {
+export type EvidenceStatus = "confirmed" | "probable" | "possible" | "insufficient_evidence";
+
+export type Alternative = {
   title: string;
   explanation: string;
-  likelihood: "probable" | "possible" | "unlikely";
-  confidence: number;
+  evidence_strength: "strong" | "moderate" | "weak";
   supporting_evidence_ids: string[];
   contradicting_evidence_ids: string[];
 };
@@ -29,8 +30,15 @@ export type RootCauseAnalysis = {
   severity_rationale: string;
   category: string;
   primary_error: { code: string; message: string; evidence_ids: string[] };
-  hypotheses: Hypothesis[];
-  verification_checks: { hypothesis_index: number; check: string; how: string; expected_if_confirmed: string }[];
+  consequences: { evidence_ids: string[]; explanation: string }[];
+  root_cause: {
+    statement: string;
+    evidence_status: EvidenceStatus;
+    evidence_ids: string[];
+    reasoning: { statement: string; basis: "log" | "general_knowledge"; evidence_ids: string[] }[];
+  };
+  alternatives: Alternative[];
+  verification_checks: { applies_to: number; check: string; how: string; expected_if_confirmed: string }[];
   remediation: { step: string; risk: "low" | "medium" | "high"; requires_approval: boolean }[];
   prevention: string[];
   missing_information: string[];
