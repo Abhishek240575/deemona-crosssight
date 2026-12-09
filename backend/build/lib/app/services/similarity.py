@@ -42,6 +42,7 @@ _SQL = text(
            (fingerprint = :fp) AS exact
     FROM incidents
     WHERE id <> :id
+      AND tenant_id = :tenant
       AND normalized_error IS NOT NULL
       AND (fingerprint = :fp OR similarity(normalized_error, :ne) >= :threshold)
     ORDER BY exact DESC, (resolution_notes IS NOT NULL) DESC, sim DESC, created_at DESC
@@ -60,6 +61,7 @@ def find_similar(db: Session, incident: Incident, limit: int | None = None) -> l
             "ne": incident.normalized_error,
             "fp": incident.fingerprint or "",
             "id": incident.id,
+            "tenant": incident.tenant_id,
             "threshold": settings.similarity_threshold,
             "limit": limit or settings.similar_limit,
         },
@@ -86,6 +88,6 @@ def recurrence_count(db: Session, incident: Incident) -> int:
     if not incident.fingerprint:
         return 0
     return db.execute(
-        text("SELECT count(*) FROM incidents WHERE fingerprint = :fp AND id <> :id"),
-        {"fp": incident.fingerprint, "id": incident.id},
+        text("SELECT count(*) FROM incidents WHERE fingerprint = :fp AND id <> :id AND tenant_id = :tenant"),
+        {"fp": incident.fingerprint, "id": incident.id, "tenant": incident.tenant_id},
     ).scalar_one()

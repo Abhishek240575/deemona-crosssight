@@ -34,6 +34,47 @@ def client(monkeypatch):
 
     with TestClient(app) as c:
         with dbmod.engine().begin() as conn:
-            conn.execute(text("TRUNCATE analyses, log_events, incidents, connectors CASCADE"))
+            conn.execute(
+                text("TRUNCATE audit_logs, analyses, log_events, incidents, connectors, users, tenants CASCADE")
+            )
+        # Existing tests act as a Tenant Administrator of one tenant.
+        tenant = create_tenant("Acme", "acme")
+        c.tenant_id = tenant
+        c.headers.update(auth_headers(create_user(tenant, "admin@acme.example.com", "tenant_admin")))
         yield c
     get_settings.cache_clear()
+
+
+def create_tenant(name: str, slug: str):
+    from app.db import session_factory
+    from app.models import Tenant
+
+    with session_factory()() as db:
+        t = Tenant(name=name, slug=slug)
+        db.add(t)
+        db.commit()
+        return t.id
+
+
+def create_user(tenant_id, email: str, role: str, password: str | None = None):
+    from app.db import session_factory
+    from app.models import User
+    from app.security.passwords import hash_password
+
+    with session_factory()() as db:
+        u = User(tenant_id=tenant_id, email=email, role=role, full_name=email.split("@")[0],
+                 password_hash=hash_password(password) if password else None)
+        db.add(u)
+        db.commit()
+        return u.id
+
+
+def auth_headers(user_id) -> dict[str, str]:
+    from app.db import session_factory
+    from app.models import User
+    from app.security.tokens import create_access_token
+
+    with session_factory()() as db:
+        u = db.get(User, user_id)
+        token, _ = create_access_token(u.id, u.token_version)
+    return {"Authorization": f"Bearer {token}"}

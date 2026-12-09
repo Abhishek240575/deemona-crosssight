@@ -104,11 +104,15 @@ def create_incident(
     metadata: dict[str, str] | None = None,
     connector_id: uuid.UUID | None = None,
     external_ref: str | None = None,
+    tenant_id: uuid.UUID,
+    created_by_user_id: uuid.UUID | None = None,
 ) -> Incident:
     metadata = metadata or {}
     t = triage(text, platform)
     incident = Incident(
         title=_title(t, metadata, filename),
+        tenant_id=tenant_id,
+        created_by_user_id=created_by_user_id,
         source=source,
         status="new",
         connector_id=connector_id,

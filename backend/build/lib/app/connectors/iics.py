@@ -9,8 +9,8 @@ Endpoints used (Informatica "REST API Reference > Platform REST API version 2 re
 
 `login_url` is the POD login host, e.g. https://dm-us.informaticacloud.com (see
 Informatica's POD table). Activity log `state`: 1 success, 2 warnings/errors, 3 failed.
-The password is never stored: it is read from the environment variable named on the
-connector at call time.
+The password is either stored encrypted on the connector (decrypted only for the call) or
+read from the environment variable named on the connector at call time.
 """
 
 from __future__ import annotations
@@ -70,10 +70,19 @@ class IICSClient:
         self.server_url: str | None = None
 
     @classmethod
-    def from_connector(cls, config: dict[str, Any], secret_env: str, transport: httpx.BaseTransport | None = None) -> IICSClient:
-        password = os.environ.get(secret_env)
+    def from_connector(
+        cls,
+        config: dict[str, Any],
+        secret_env: str | None,
+        transport: httpx.BaseTransport | None = None,
+        password: str | None = None,
+    ) -> IICSClient:
+        """`password` is the decrypted stored credential; without it the password is read from
+        the environment variable `secret_env`."""
         if not password:
-            raise IICSError(f"Environment variable {secret_env} with the IICS password is not set.")
+            password = os.environ.get(secret_env) if secret_env else None
+            if not password:
+                raise IICSError(f"Environment variable {secret_env} with the IICS password is not set.")
         try:
             return cls(config["login_url"], config["username"], password, transport=transport)
         except KeyError as exc:

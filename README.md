@@ -41,8 +41,9 @@ for now.
 | IICS / IDMC session log | Upload, paste, or connector | |
 | IICS retrieval | Connector | Platform REST API v2: `POST /ma/api/v2/user/login`, `GET /api/v2/activity/activityLog`, `GET /api/v2/activity/activityLog/{id}`, `GET /api/v2/activity/activityLog/{id}/sessionLog`. Jobs with activity `state` 2 or 3 are listed as failed. When a job has no session log, its activity `errorMsg` is used as the evidence. |
 
-The IICS connector stores the POD login URL and username only. The password is read at call time
-from the environment variable the connector names (for example `IICS_PROD_PASSWORD`).
+The IICS connector stores the POD login URL and username, and the password either encrypted with
+`CROSSSIGHT_ENCRYPTION_KEY` or as the name of an environment variable read at call time (for
+example `IICS_PROD_PASSWORD`). The password is never returned by the API.
 
 ## Architecture
 
@@ -107,7 +108,7 @@ Set `CROSSSIGHT_ANALYSIS_ENABLED=false` to run parsing, triage and history witho
 ```bash
 cd backend
 pytest -q                                            # parser, triage and analyzer tests
-TEST_DATABASE_URL=postgresql+psycopg://postgres@localhost:5432/crosssight_test pytest -q   # plus API and IICS connector tests
+TEST_DATABASE_URL=postgresql+psycopg://postgres@localhost:5432/crosssight_test pytest -q   # plus API, connector, security and migration tests
 ```
 
 API tests replace the Claude call with a stub and the IICS API with a mock transport, so they need
@@ -117,11 +118,17 @@ no credentials. The fixtures in `backend/tests/fixtures` are synthetic logs in t
 
 All settings are environment variables prefixed `CROSSSIGHT_` (see `backend/app/config.py` and
 `.env.example`): database URL, Claude model / effort / max tokens, evidence limits
-(`EVIDENCE_CONTEXT_LINES`, `MAX_EVIDENCE_ITEMS`), similarity threshold and CORS origins.
+(`EVIDENCE_CONTEXT_LINES`, `MAX_EVIDENCE_ITEMS`), similarity threshold, CORS origins, and the
+sign-in, SSO and encryption settings described in `docs/deploy-render.md`.
+
+Database changes are Alembic migrations in `backend/app/migrations`, applied automatically when the
+API starts (`alembic upgrade head` / `alembic downgrade -1` from `backend/` also work).
 
 ## Security notes
 
-- No authentication yet: run it on a trusted network only until SSO / basic auth is added.
+- Sign-in is required (password or OpenID Connect SSO). Data is isolated per tenant and access is
+  controlled by five roles; see "Sign-in, users and tenants" in `docs/deploy-render.md`.
+- Security-relevant actions are written to an append-only audit log.
 - Logs can contain hostnames, user names and data values; they are stored in PostgreSQL and the
   selected evidence is sent to the Claude API.
 - Log text is treated as untrusted input in the prompt: Claude is told not to follow instructions

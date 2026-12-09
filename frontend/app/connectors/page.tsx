@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useSession } from "@/components/Session";
 import { ActivityEntry, api, Connector, ImportResult } from "@/lib/api";
+import { can } from "@/lib/auth";
 
 const STATE: Record<number, string> = { 1: "succeeded", 2: "completed with errors", 3: "failed", 4: "not started" };
 
 function ConnectorCard({ c, onDeleted }: { c: Connector; onDeleted: () => void }) {
+  const { me } = useSession();
   const [jobs, setJobs] = useState<ActivityEntry[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<string | null>(null);
@@ -27,15 +30,23 @@ function ConnectorCard({ c, onDeleted }: { c: Connector; onDeleted: () => void }
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
           <h2 style={{ marginBottom: 0 }}>{c.name}</h2>
-          <div className="muted" style={{ fontSize: 12 }}>{c.config.login_url} · user {c.config.username} · password from <code>{c.secret_env}</code></div>
+          <div className="muted" style={{ fontSize: 12 }}>{c.config.login_url} · user {c.config.username} · {c.credential_source === "encrypted" ? "password stored encrypted" : <>password from <code>{c.secret_env}</code></>}</div>
         </div>
         <div className="row">
+          {can(me, "connectors:manage") && (
+            <button className="secondary" disabled={busy} onClick={() => {
+              const p = window.prompt(`IICS password for ${c.config.username} (stored encrypted, never shown again):`);
+              if (p) run(async () => { await api.setConnectorPassword(c.id, p); setMsg("Password stored encrypted."); onDeleted(); });
+            }}>{c.credential_source === "encrypted" ? "Replace password" : "Store password"}</button>
+          )}
           <button className="secondary" disabled={busy} onClick={() => run(async () => {
             const r = await api.testConnector(c.id);
             if (r.ok) setMsg(`Login succeeded (${r.server_url}).`); else setErr(r.error ?? "Login failed.");
           })}>Test login</button>
           <button disabled={busy} onClick={() => run(async () => { setJobs(await api.listActivity(c.id)); setSelected(new Set()); })}>Load failed jobs</button>
-          <button className="secondary" disabled={busy} onClick={() => run(async () => { await api.deleteConnector(c.id); onDeleted(); })}>Delete</button>
+          {can(me, "connectors:manage") && (
+            <button className="secondary" disabled={busy} onClick={() => run(async () => { await api.deleteConnector(c.id); onDeleted(); })}>Delete</button>
+          )}
         </div>
       </div>
       {msg && <div className="banner info" style={{ marginTop: 10 }}>{msg}</div>}
@@ -93,8 +104,10 @@ function ConnectorCard({ c, onDeleted }: { c: Connector; onDeleted: () => void }
 }
 
 export default function ConnectorsPage() {
+  const { me } = useSession();
   const [connectors, setConnectors] = useState<Connector[]>([]);
-  const [form, setForm] = useState({ name: "", login_url: "https://dm-us.informaticacloud.com", username: "", secret_env: "IICS_PASSWORD" });
+  const [mode, setMode] = useState<"encrypted" | "environment">("encrypted");
+  const [form, setForm] = useState({ name: "", login_url: "https://dm-us.informaticacloud.com", username: "", secret_env: "IICS_PASSWORD", password: "" });
   const [err, setErr] = useState<string | null>(null);
 
   const load = () => api.listConnectors().then(setConnectors).catch((e) => setErr((e as Error).message));
@@ -106,25 +119,39 @@ export default function ConnectorsPage() {
       <p className="muted">
         CrossSight reads failed jobs and their session logs through the IICS Platform REST API v2 (activity log and session log
         resources). Use the login host for your POD, for example <code>https://dm-us.informaticacloud.com</code>.
-        The password is never stored: set it on the API server in the environment variable you name here.
+        The password is either stored encrypted in the database (never shown again, never sent to the browser) or read from
+        an environment variable on the API server that you name here.
         PowerCenter has no equivalent REST API, so PowerCenter logs are uploaded on the <Link href="/new">investigate</Link> page.
       </p>
       {err && <div className="banner err">{err}</div>}
       {connectors.map((c) => <ConnectorCard key={c.id} c={c} onDeleted={load} />)}
-      <form className="panel" onSubmit={async (e) => {
+      {can(me, "connectors:manage") && <form className="panel" onSubmit={async (e) => {
         e.preventDefault();
         setErr(null);
-        try { await api.createConnector(form); setForm({ ...form, name: "" }); load(); } catch (ex) { setErr((ex as Error).message); }
+        const { password, secret_env, ...rest } = form;
+        try {
+          await api.createConnector(mode === "encrypted" ? { ...rest, password } : { ...rest, secret_env });
+          setForm({ ...form, name: "", password: "" });
+          load();
+        } catch (ex) { setErr((ex as Error).message); }
       }}>
         <h2>Add connector</h2>
         <div className="row">
           <input required placeholder="Name, e.g. IICS Prod" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <input required placeholder="Login URL" value={form.login_url} onChange={(e) => setForm({ ...form, login_url: e.target.value })} style={{ minWidth: 300 }} />
           <input required placeholder="Username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-          <input required placeholder="Password env var" value={form.secret_env} onChange={(e) => setForm({ ...form, secret_env: e.target.value.toUpperCase() })} />
+          <select value={mode} onChange={(e) => setMode(e.target.value as "encrypted" | "environment")}>
+            <option value="encrypted">Store password encrypted</option>
+            <option value="environment">Read password from env var</option>
+          </select>
+          {mode === "encrypted" ? (
+            <input required type="password" autoComplete="new-password" placeholder="Password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          ) : (
+            <input required placeholder="Password env var" value={form.secret_env} onChange={(e) => setForm({ ...form, secret_env: e.target.value.toUpperCase() })} />
+          )}
           <button type="submit">Add</button>
         </div>
-      </form>
+      </form>}
     </>
   );
 }
