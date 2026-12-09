@@ -36,6 +36,27 @@ class Settings(BaseSettings):
     assistant_monthly_tokens: int = 500_000
     assistant_max_records: int = 15
 
+    # --- Automatic ingestion (ETL servers push failure logs) ----------------------------------
+    # Largest log accepted from an ETL server. Sender scripts keep the head and tail of bigger logs.
+    ingest_max_bytes: int = 10 * 1024 * 1024
+    # Accepted requests per ingestion token per minute (counted in the database, so it holds
+    # across restarts and instances).
+    ingest_rate_per_minute: int = 30
+    # Monthly Claude token budget per tenant for investigations started automatically (input +
+    # output tokens). One investigation typically uses 10k-40k tokens. 0 = never analyse
+    # automatically (incidents are still created and wait for a person to press Analyse).
+    auto_analysis_monthly_tokens: int = 1_000_000
+    # A pushed failure with the same error fingerprint as an incident analysed (or being analysed)
+    # within this many hours is linked to it instead of being sent to Claude again.
+    ingest_dedupe_hours: int = 24
+    # Transient Claude failures (rate limit, overload, network) are retried this many times in all,
+    # with growing waits starting at ingest_retry_base_seconds.
+    ingest_max_attempts: int = 5
+    ingest_retry_base_seconds: int = 60
+    # Runs queued investigations inside the API process. Turn off only to run them elsewhere.
+    ingest_worker_enabled: bool = True
+    ingest_worker_poll_seconds: int = 15
+
     # JSON price overrides for the AI cost estimate, see app/services/pricing.py.
     ai_prices: str = ""
 

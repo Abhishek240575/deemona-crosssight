@@ -127,7 +127,7 @@ class Incident(Base):
     )
     title: Mapped[str] = mapped_column(String(300))
     platform: Mapped[str] = mapped_column(String(20))
-    source: Mapped[str] = mapped_column(String(30))  # upload | iics_api | paste
+    source: Mapped[str] = mapped_column(String(30))  # upload | iics_api | paste | ingest_api
     status: Mapped[str] = mapped_column(String(20), default="new")  # new|analyzing|analyzed|analysis_failed|resolved
     connector_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("connectors.id"), nullable=True)
     external_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)  # e.g. IICS activity log id
@@ -222,6 +222,9 @@ class Analysis(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     incident: Mapped[Incident] = relationship(back_populates="analyses")
+
+    # Not stored: set by run_analysis when the failure is worth retrying unchanged (see AnalysisError).
+    transient_error = False
 
 
 class AIUsageEvent(Base):
@@ -412,3 +415,57 @@ class AssistantMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     conversation: Mapped[AssistantConversation] = relationship(back_populates="messages")
+
+
+class IngestionToken(Base):
+    """A credential an ETL server uses to push failure logs to CrossSight. Only a SHA-256 hash of
+    the token is stored; the token itself is shown once, when it is created. Revoking sets
+    `revoked_at`; the row is kept so the ingestion history still names the token."""
+
+    __tablename__ = "ingestion_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    token_prefix: Mapped[str] = mapped_column(String(20))  # first characters, to recognise a token in lists
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class IngestionJob(Base):
+    """One log pushed by an ETL server, and what CrossSight did with it. The (tenant,
+    idempotency_key) pair is unique, so a retried or duplicated delivery never creates a second
+    incident. Status values are listed in app/services/ingestion.py."""
+
+    __tablename__ = "ingestion_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    token_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ingestion_tokens.id"), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(200))
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    filename: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    source_metadata: Mapped[dict] = mapped_column(JsonType, default=dict)  # platform, environment, workflow...
+    incident_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True)
+    duplicate_of_incident_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default="received")
+    status_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "idempotency_key", name="uq_ingestion_jobs_tenant_key"),
+        Index("ix_ingestion_jobs_tenant_created", "tenant_id", "created_at"),
+        Index("ix_ingestion_jobs_status_next", "status", "next_attempt_at"),
+        Index("ix_ingestion_jobs_token_created", "token_id", "created_at"),
+    )

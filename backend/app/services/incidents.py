@@ -50,7 +50,8 @@ def _title(t: Triage, metadata: dict[str, str], filename: str | None) -> str:
     return f"{subject}: {code} {what}".strip()[:300]
 
 
-_SOURCE_META_KEYS = {"workflow", "session", "folder", "task", "run_id", "occurred_at", "failed_at_utc", "iics_activity_error", "iics_task_type", "iics_task_id"}
+_SOURCE_META_KEYS = {"workflow", "session", "folder", "task", "run_id", "occurred_at", "failed_at_utc", "iics_activity_error", "iics_task_type", "iics_task_id",
+                     "environment"}
 
 
 def apply_triage(incident: Incident, t: Triage, metadata: dict[str, str]) -> None:
@@ -128,7 +129,8 @@ def create_incident(
     return incident
 
 
-def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = None) -> Analysis:
+def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = None,
+                 purpose: str = "incident_analysis") -> Analysis:
     settings = get_settings()
     incident = db.get(Incident, incident_id)
     if incident is None:
@@ -163,6 +165,7 @@ def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = N
         outcome = analyze(user_message, t.evidence, call=call)
     except AnalysisError as exc:
         analysis = Analysis(incident_id=incident.id, status="failed", model=settings.claude_model, error=str(exc))
+        analysis.transient_error = exc.transient
         incident.status = "analysis_failed"
         incident.analysis_error = str(exc)
     except Exception as exc:  # unexpected: keep the incident usable and record why
@@ -192,6 +195,7 @@ def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = N
             tenant_id=incident.tenant_id,
             incident_id=incident.id,
             analysis_id=analysis.id,
+            purpose=purpose,
             model=analysis.model,
             status=analysis.status,
             input_tokens=analysis.input_tokens,

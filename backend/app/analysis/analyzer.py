@@ -19,7 +19,12 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class AnalysisError(Exception):
-    pass
+    """A Claude call that produced no usable analysis. `transient` marks failures worth retrying
+    later without any change (rate limit, overload, network, server errors)."""
+
+    def __init__(self, message: str, transient: bool = False):
+        super().__init__(message)
+        self.transient = transient
 
 
 @dataclass
@@ -53,11 +58,12 @@ def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | 
     except anthropic.AuthenticationError as exc:
         raise AnalysisError("Claude credentials are missing or invalid (set ANTHROPIC_API_KEY).") from exc
     except anthropic.RateLimitError as exc:
-        raise AnalysisError("Claude rate limit reached; retry the analysis shortly.") from exc
+        raise AnalysisError("Claude rate limit reached; retry the analysis shortly.", transient=True) from exc
     except anthropic.APIStatusError as exc:
-        raise AnalysisError(f"Claude API error {exc.status_code}: {exc.message}") from exc
+        raise AnalysisError(f"Claude API error {exc.status_code}: {exc.message}",
+                            transient=exc.status_code >= 500 or exc.status_code in (408, 409, 429)) from exc
     except anthropic.APIConnectionError as exc:
-        raise AnalysisError("Could not reach the Claude API.") from exc
+        raise AnalysisError("Could not reach the Claude API.", transient=True) from exc
 
     if response.stop_reason == "refusal":
         raise AnalysisError("Claude declined to analyse this log (refusal).")

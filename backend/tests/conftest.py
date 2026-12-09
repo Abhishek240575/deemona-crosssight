@@ -21,6 +21,8 @@ def client(monkeypatch):
     if not TEST_DB:
         pytest.skip("TEST_DATABASE_URL not set")
     monkeypatch.setenv("CROSSSIGHT_DATABASE_URL", TEST_DB)
+    # Tests drive ingestion jobs themselves (app.services.ingestion.run_due).
+    monkeypatch.setenv("CROSSSIGHT_INGEST_WORKER_ENABLED", "false")
     from app import db as dbmod
     from app.config import get_settings
 
@@ -35,7 +37,7 @@ def client(monkeypatch):
     with TestClient(app) as c:
         with dbmod.engine().begin() as conn:
             conn.execute(
-                text("TRUNCATE assistant_messages, assistant_conversations, assistant_limits, remediation_events, remediation_actions, remediation_settings, tenant_sso, pipeline_slas, ai_usage_events, audit_logs, analyses, log_events, incidents, connectors, users, tenants CASCADE")
+                text("TRUNCATE ingestion_jobs, ingestion_tokens, assistant_messages, assistant_conversations, assistant_limits, remediation_events, remediation_actions, remediation_settings, tenant_sso, pipeline_slas, ai_usage_events, audit_logs, analyses, log_events, incidents, connectors, users, tenants CASCADE")
             )
         # Existing tests act as a Tenant Administrator of one tenant.
         tenant = create_tenant("Acme", "acme")
