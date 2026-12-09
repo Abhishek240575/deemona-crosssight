@@ -23,6 +23,9 @@ from ..schemas import (
 )
 from ..services.incidents import analysis_task, create_incident, resolve_incident
 from ..services.similarity import find_similar, recurrence_count
+from ..security import audit
+from ..security.deps import AuthContext, require
+from ..security.rbac import Perm
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -54,8 +57,8 @@ def _platform(value: str | None) -> Platform | None:
         raise HTTPException(422, f"Unknown platform {value!r}; use powercenter, iics or auto.") from exc
 
 
-def _schedule(background: BackgroundTasks, incident: Incident, analyze: bool) -> None:
-    if analyze and get_settings().analysis_enabled:
+def _schedule(background: BackgroundTasks, incident: Incident, analyze: bool, ctx: AuthContext) -> None:
+    if analyze and get_settings().analysis_enabled and ctx.can(Perm.INCIDENTS_ANALYZE):
         incident.status = "analyzing"
         background.add_task(analysis_task, incident.id)
 
@@ -96,6 +99,7 @@ async def upload_log(
     session: str | None = Form(None),
     folder: str | None = Form(None),
     analyze: bool = Form(True),
+    ctx: AuthContext = Depends(require(Perm.INCIDENTS_CREATE)),
     db: Session = Depends(get_db),
 ):
     settings = get_settings()
@@ -110,22 +114,31 @@ async def upload_log(
         source="upload",
         filename=file.filename,
         metadata={"workflow": workflow or "", "session": session or "", "folder": folder or ""},
+        tenant_id=ctx.tenant_id,
+        created_by_user_id=ctx.user.id,
     )
-    _schedule(background, incident, analyze)
+    _schedule(background, incident, analyze, ctx)
+    audit.record(db, ctx, "incident.create", target_type="incident", target_id=incident.id,
+                 details={"source": "upload", "filename": file.filename, "analyze": incident.status == "analyzing"})
     db.commit()
     return _detail(db, incident)
 
 
 @router.post("/paste", response_model=IncidentDetail, status_code=201)
-def paste_log(body: PasteIn, background: BackgroundTasks, db: Session = Depends(get_db)):
+def paste_log(body: PasteIn, background: BackgroundTasks, ctx: AuthContext = Depends(require(Perm.INCIDENTS_CREATE)),
+              db: Session = Depends(get_db)):
     incident = create_incident(
         db,
         text=body.text,
         platform=_platform(body.platform),
         source="paste",
         metadata={"workflow": body.workflow or "", "session": body.session or "", "folder": body.folder or ""},
+        tenant_id=ctx.tenant_id,
+        created_by_user_id=ctx.user.id,
     )
-    _schedule(background, incident, body.analyze)
+    _schedule(background, incident, body.analyze, ctx)
+    audit.record(db, ctx, "incident.create", target_type="incident", target_id=incident.id,
+                 details={"source": "paste", "analyze": incident.status == "analyzing"})
     db.commit()
     return _detail(db, incident)
 
@@ -139,9 +152,10 @@ def list_incidents(
     fingerprint: str | None = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
     db: Session = Depends(get_db),
 ):
-    stmt = select(Incident)
+    stmt = select(Incident).where(Incident.tenant_id == ctx.tenant_id)
     if q:
         like = f"%{q}%"
         stmt = stmt.where(
@@ -166,16 +180,18 @@ def list_incidents(
     return IncidentList(items=[IncidentSummary.model_validate(r) for r in rows], total=total)
 
 
-def _get(db: Session, incident_id: uuid.UUID) -> Incident:
+def _get(db: Session, incident_id: uuid.UUID, ctx: AuthContext) -> Incident:
     incident = db.get(Incident, incident_id)
-    if incident is None:
+    # Another tenant's incident is reported as missing, so its existence is not revealed.
+    if incident is None or incident.tenant_id != ctx.tenant_id:
         raise HTTPException(404, "Incident not found.")
     return incident
 
 
 @router.get("/{incident_id}", response_model=IncidentDetail)
-def get_incident(incident_id: uuid.UUID, db: Session = Depends(get_db)):
-    return _detail(db, _get(db, incident_id))
+def get_incident(incident_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
+                 db: Session = Depends(get_db)):
+    return _detail(db, _get(db, incident_id, ctx))
 
 
 @router.get("/{incident_id}/log", response_model=LogLines)
@@ -183,9 +199,10 @@ def get_log_lines(
     incident_id: uuid.UUID,
     start: int = Query(1, ge=1),
     end: int | None = Query(None, ge=1),
+    ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
     db: Session = Depends(get_db),
 ):
-    incident = _get(db, incident_id)
+    incident = _get(db, incident_id, ctx)
     lines = incident.raw_log.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if lines and lines[-1] == "":
         lines.pop()
@@ -194,31 +211,41 @@ def get_log_lines(
 
 
 @router.get("/{incident_id}/analyses", response_model=list[AnalysisOut])
-def list_analyses(incident_id: uuid.UUID, db: Session = Depends(get_db)):
-    _get(db, incident_id)
+def list_analyses(incident_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
+                  db: Session = Depends(get_db)):
+    _get(db, incident_id, ctx)
     rows = db.scalars(select(Analysis).where(Analysis.incident_id == incident_id).order_by(Analysis.created_at.desc()))
     return [AnalysisOut.model_validate(r) for r in rows]
 
 
 @router.post("/{incident_id}/analyze", response_model=IncidentDetail, status_code=202)
-def reanalyze(incident_id: uuid.UUID, background: BackgroundTasks, db: Session = Depends(get_db)):
-    incident = _get(db, incident_id)
+def reanalyze(incident_id: uuid.UUID, background: BackgroundTasks,
+              ctx: AuthContext = Depends(require(Perm.INCIDENTS_ANALYZE)), db: Session = Depends(get_db)):
+    incident = _get(db, incident_id, ctx)
     if incident.status == "analyzing":
         raise HTTPException(409, "An analysis is already running for this incident.")
     if not get_settings().analysis_enabled:
         raise HTTPException(503, "Claude analysis is disabled (CROSSSIGHT_ANALYSIS_ENABLED=false).")
-    _schedule(background, incident, True)
+    _schedule(background, incident, True, ctx)
+    audit.record(db, ctx, "incident.analyze", target_type="incident", target_id=incident.id)
     db.commit()
     return _detail(db, incident)
 
 
 @router.post("/{incident_id}/resolve", response_model=IncidentDetail)
-def resolve(incident_id: uuid.UUID, body: ResolveIn, db: Session = Depends(get_db)):
-    incident = resolve_incident(db, _get(db, incident_id), body.notes)
+def resolve(incident_id: uuid.UUID, body: ResolveIn, ctx: AuthContext = Depends(require(Perm.INCIDENTS_RESOLVE)),
+            db: Session = Depends(get_db)):
+    incident = _get(db, incident_id, ctx)
+    audit.record(db, ctx, "incident.resolve", target_type="incident", target_id=incident.id)
+    incident = resolve_incident(db, incident, body.notes)
     return _detail(db, incident)
 
 
 @router.delete("/{incident_id}", status_code=204)
-def delete_incident(incident_id: uuid.UUID, db: Session = Depends(get_db)):
-    db.delete(_get(db, incident_id))
+def delete_incident(incident_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.INCIDENTS_DELETE)),
+                    db: Session = Depends(get_db)):
+    incident = _get(db, incident_id, ctx)
+    audit.record(db, ctx, "incident.delete", target_type="incident", target_id=incident.id,
+                 details={"title": incident.title})
+    db.delete(incident)
     db.commit()

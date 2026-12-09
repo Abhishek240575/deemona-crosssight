@@ -1,3 +1,5 @@
+import { clearSession, getTenantOverride, getToken, goToLogin, Me } from "./auth";
+
 const RAW_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 // A bare hostname (as Render provides) is treated as https.
 export const API_URL = (RAW_API_URL.includes("://") ? RAW_API_URL : `https://${RAW_API_URL}`).replace(/\/$/, "");
@@ -114,7 +116,8 @@ export type Connector = {
   name: string;
   platform: string;
   config: { login_url: string; username: string };
-  secret_env: string;
+  secret_env: string | null;
+  credential_source: "encrypted" | "environment";
   enabled: boolean;
   created_at: string;
 };
@@ -138,8 +141,37 @@ export type ImportResult = {
   error: string | null;
 };
 
+export type Tenant = { id: string; name: string; slug: string; is_active: boolean; created_at: string };
+export type User = Me["user"];
+
+export type AuditEntry = {
+  id: number;
+  tenant_id: string | null;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  action: string;
+  outcome: "success" | "denied" | "failure";
+  target_type: string | null;
+  target_id: string | null;
+  details: Record<string, unknown>;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+};
+
+export type AuthConfig = { local_login: boolean; sso_enabled: boolean; sso_label: string };
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { cache: "no-store", ...init });
+  const headers = new Headers(init?.headers);
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const tenant = getTenantOverride();
+  if (tenant) headers.set("X-Tenant-Id", tenant);
+  const res = await fetch(`${API_URL}${path}`, { cache: "no-store", ...init, headers });
+  if (res.status === 401 && !path.startsWith("/api/auth/login")) {
+    clearSession();
+    goToLogin();
+  }
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
     try {
@@ -154,8 +186,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-const json = (body: unknown): RequestInit => ({
-  method: "POST",
+const json = (body: unknown, method = "POST"): RequestInit => ({
+  method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
@@ -174,13 +206,37 @@ export const api = {
   reanalyze: (id: string) => request<IncidentDetail>(`/api/incidents/${id}/analyze`, { method: "POST" }),
   resolve: (id: string, notes: string) => request<IncidentDetail>(`/api/incidents/${id}/resolve`, json({ notes })),
   listConnectors: () => request<Connector[]>(`/api/connectors`),
-  createConnector: (body: { name: string; login_url: string; username: string; secret_env: string }) =>
+  createConnector: (body: { name: string; login_url: string; username: string; secret_env?: string; password?: string }) =>
     request<Connector>(`/api/connectors`, json(body)),
+  setConnectorPassword: (id: string, password: string) =>
+    request<Connector>(`/api/connectors/${id}/credential`, json({ password }, "PUT")),
   deleteConnector: (id: string) => request<void>(`/api/connectors/${id}`, { method: "DELETE" }),
   testConnector: (id: string) =>
     request<{ ok: boolean; server_url?: string; error?: string }>(`/api/connectors/${id}/test`, { method: "POST" }),
   listActivity: (id: string) => request<ActivityEntry[]>(`/api/connectors/${id}/activity`),
   importJobs: (id: string, log_ids: string[]) => request<ImportResult[]>(`/api/connectors/${id}/import`, json({ log_ids })),
+
+  authConfig: () => request<AuthConfig>(`/api/auth/config`),
+  login: (email: string, password: string) =>
+    request<{ access_token: string; expires_in: number; me: Me }>(`/api/auth/login`, json({ email, password })),
+  me: () => request<Me>(`/api/auth/me`),
+  logout: () => request<void>(`/api/auth/logout`, { method: "POST" }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>(`/api/auth/password`, json({ current_password, new_password })),
+  ssoLoginUrl: () => `${API_URL}/api/auth/oidc/login`,
+
+  listTenants: () => request<Tenant[]>(`/api/admin/tenants`),
+  createTenant: (body: { name: string; slug: string }) => request<Tenant>(`/api/admin/tenants`, json(body)),
+  updateTenant: (id: string, body: { name?: string; is_active?: boolean }) =>
+    request<Tenant>(`/api/admin/tenants/${id}`, json(body, "PATCH")),
+  listUsers: () => request<User[]>(`/api/admin/users`),
+  createUser: (body: { email: string; full_name: string; role: string; password?: string }) =>
+    request<User>(`/api/admin/users`, json(body)),
+  updateUser: (id: string, body: { full_name?: string; role?: string; is_active?: boolean }) =>
+    request<User>(`/api/admin/users/${id}`, json(body, "PATCH")),
+  setUserPassword: (id: string, password: string) => request<void>(`/api/admin/users/${id}/password`, json({ password })),
+  listAudit: (params: Record<string, string>) =>
+    request<{ items: AuditEntry[]; total: number }>(`/api/audit-logs?${new URLSearchParams(params)}`),
 };
 
 export const label = (s: string | null | undefined) => (s ? s.replaceAll("_", " ") : "");

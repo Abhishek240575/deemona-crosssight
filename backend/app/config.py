@@ -31,6 +31,50 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000"
 
+    # --- Authentication -------------------------------------------------------------------
+    # Signs access tokens. Set a long random value in every real deployment; when it is empty
+    # a random key is generated at start-up, so every restart signs everyone out.
+    secret_key: str = ""
+    access_token_minutes: int = 480
+    password_min_length: int = 12
+    login_max_failures: int = 5
+    login_lockout_minutes: int = 15
+    local_login_enabled: bool = True
+
+    # First Super Administrator, created at start-up only while no Super Administrator exists.
+    bootstrap_admin_email: str = ""
+    bootstrap_admin_password: str = ""
+
+    # Where the browser UI lives; SSO sends users back here. Defaults to the first CORS origin.
+    frontend_url: str = ""
+
+    # SSO through any OpenID Connect provider (Microsoft Entra ID, Google Workspace, Okta,
+    # Auth0, Keycloak...). Enabled when issuer, client id and client secret are all set.
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = ""  # https://<api host>/api/auth/oidc/callback
+    oidc_scopes: str = "openid email profile"
+    oidc_display_name: str = "Single sign-on"
+
+    # --- Encryption at rest -------------------------------------------------------------------
+    # Encrypts connector credentials stored in the database. Any long random string; several
+    # comma-separated values allow key rotation (the first encrypts, all decrypt). Losing it
+    # makes stored credentials unreadable; they must then be entered again.
+    encryption_key: str = ""
+
+    @property
+    def oidc_enabled(self) -> bool:
+        return bool(self.oidc_issuer and self.oidc_client_id and self.oidc_client_secret)
+
+    @property
+    def ui_url(self) -> str:
+        url = self.frontend_url or self.cors_origins.split(",")[0]
+        url = url.strip()
+        if url and "://" not in url:
+            url = f"https://{url}"
+        return url.rstrip("/")
+
     @field_validator("database_url")
     @classmethod
     def _use_psycopg_driver(cls, v: str) -> str:

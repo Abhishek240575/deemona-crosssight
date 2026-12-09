@@ -1,10 +1,10 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import connectors, incidents
+from .api import admin, audit_logs, auth, connectors, incidents
 from .config import get_settings
 from .db import init_db
 
@@ -24,8 +24,25 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth.router)
+app.include_router(admin.router)
+app.include_router(audit_logs.router)
 app.include_router(incidents.router)
 app.include_router(connectors.router)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Encryption in transit: Render terminates TLS in front of the API; HSTS tells browsers to
+    use HTTPS only. The other headers harden the JSON API against framing and sniffing."""
+    response = await call_next(request)
+    if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 @app.get("/api/health")

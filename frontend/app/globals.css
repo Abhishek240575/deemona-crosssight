@@ -79,3 +79,14 @@ table.timeline tr.root td { background: #fff1f2; }
 .str-moderate { background: #f3f4f6; }
 .str-weak { background: #fff; color: var(--muted); }
 details > summary { cursor: pointer; }
+header.top .muted-dark { color: #9ca3af; font-size: 13px; }
+header.top select { background: #1f2937; color: #fff; border-color: #374151; }
+button.link { background: none; border: none; color: #d1d5db; padding: 0; }
+button.link:hover { text-decoration: underline; }
+.login { max-width: 380px; margin: 60px auto; }
+.login input { width: 100%; margin-bottom: 10px; }
+.login button { width: 100%; }
+.divider { text-align: center; color: var(--muted); margin: 12px 0; font-size: 12px; }
+.out-denied { background: #fef3c7; }
+.out-failure { background: #fee2e2; }
+.inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

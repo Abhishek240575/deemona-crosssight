@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class EventOut(BaseModel):
@@ -118,10 +118,24 @@ class ConnectorIn(BaseModel):
     platform: Literal["iics"] = "iics"
     login_url: str = Field(description="POD login host, e.g. https://dm-us.informaticacloud.com")
     username: str
-    secret_env: str = Field(
+    # Exactly one of the two: the password itself (stored encrypted, never returned), or the
+    # name of an environment variable on the API server that holds it.
+    password: str | None = Field(default=None, min_length=1, max_length=500, repr=False)
+    secret_env: str | None = Field(
+        default=None,
         pattern=r"^[A-Z_][A-Z0-9_]*$",
         description="Name of the environment variable that holds the password on the API server",
     )
+
+    @model_validator(mode="after")
+    def _one_secret(self) -> "ConnectorIn":
+        if bool(self.password) == bool(self.secret_env):
+            raise ValueError("Give either the password or the name of the environment variable that holds it.")
+        return self
+
+
+class ConnectorCredentialIn(BaseModel):
+    password: str = Field(min_length=1, max_length=500, repr=False)
 
 
 class ConnectorOut(BaseModel):
@@ -131,9 +145,18 @@ class ConnectorOut(BaseModel):
     name: str
     platform: str
     config: dict[str, Any]
-    secret_env: str
+    secret_env: str | None
+    credential_source: Literal["encrypted", "environment"]
     enabled: bool
     created_at: datetime
+
+    @classmethod
+    def from_row(cls, c: Any) -> "ConnectorOut":
+        return cls(
+            id=c.id, name=c.name, platform=c.platform, config=c.config, secret_env=c.secret_env,
+            credential_source="encrypted" if c.secret_ciphertext else "environment",
+            enabled=c.enabled, created_at=c.created_at,
+        )
 
 
 class ActivityOut(BaseModel):
@@ -158,3 +181,122 @@ class ImportResult(BaseModel):
     incident_id: uuid.UUID | None
     status: Literal["imported", "already_imported", "failed"]
     error: str | None = None
+
+
+# --- Identity, tenants, audit -----------------------------------------------------------------
+
+RoleName = Literal["super_admin", "tenant_admin", "data_engineering_analyst", "etl_operations_operator", "read_only_auditor"]
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=500, repr=False)
+
+
+class TenantOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    slug: str
+    is_active: bool
+    created_at: datetime
+
+
+class TenantIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    slug: str = Field(pattern=r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+class TenantPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    is_active: bool | None = None
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    email: str
+    full_name: str
+    role: str
+    is_active: bool
+    has_password: bool
+    sso_linked: bool
+    last_login_at: datetime | None
+    created_at: datetime
+
+    @classmethod
+    def from_row(cls, u: Any) -> "UserOut":
+        return cls(
+            id=u.id, tenant_id=u.tenant_id, email=u.email, full_name=u.full_name, role=u.role,
+            is_active=u.is_active, has_password=bool(u.password_hash), sso_linked=bool(u.oidc_subject),
+            last_login_at=u.last_login_at, created_at=u.created_at,
+        )
+
+
+class UserIn(BaseModel):
+    email: EmailStr
+    full_name: str = Field(default="", max_length=200)
+    role: RoleName
+    # Optional: without one the user can only sign in through SSO.
+    password: str | None = Field(default=None, max_length=500, repr=False)
+
+
+class UserPatch(BaseModel):
+    full_name: str | None = Field(default=None, max_length=200)
+    role: RoleName | None = None
+    is_active: bool | None = None
+
+
+class PasswordSetIn(BaseModel):
+    password: str = Field(min_length=1, max_length=500, repr=False)
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=500, repr=False)
+    new_password: str = Field(min_length=1, max_length=500, repr=False)
+
+
+class MeOut(BaseModel):
+    user: UserOut
+    tenant: TenantOut  # the tenant this request acts in
+    home_tenant_id: uuid.UUID
+    role_label: str
+    permissions: list[str]
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    me: MeOut
+
+
+class AuthConfigOut(BaseModel):
+    local_login: bool
+    sso_enabled: bool
+    sso_label: str
+
+
+class AuditOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tenant_id: uuid.UUID | None
+    actor_user_id: uuid.UUID | None
+    actor_email: str | None
+    action: str
+    outcome: str
+    target_type: str | None
+    target_id: str | None
+    details: dict[str, Any]
+    ip: str | None
+    user_agent: str | None
+    created_at: datetime
+
+
+class AuditList(BaseModel):
+    items: list[AuditOut]
+    total: int

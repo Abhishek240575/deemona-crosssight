@@ -38,8 +38,27 @@ services:
         value: high
       - key: ANTHROPIC_API_KEY
         sync: false             # paste your key when Render asks
-      # Add one variable per IICS connector password later, e.g. IICS_PROD_PASSWORD,
-      # in the Dashboard (crosssight-api > Environment).
+      # Sign-in tokens are signed with this; Render generates a random value once.
+      - key: CROSSSIGHT_SECRET_KEY
+        generateValue: true
+      # Encrypts connector passwords stored in the database. Render generates it once; keep a
+      # copy somewhere safe: if it is lost, stored connector passwords must be entered again.
+      - key: CROSSSIGHT_ENCRYPTION_KEY
+        generateValue: true
+      # First Super Administrator, created at start-up while none exists (see docs/deploy-render.md).
+      - key: CROSSSIGHT_BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: CROSSSIGHT_BOOTSTRAP_ADMIN_PASSWORD
+        sync: false             # at least 12 characters
+      - key: CROSSSIGHT_FRONTEND_URL  # where single sign-on returns users
+        fromService:
+          type: web
+          name: crosssight-web
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+      # Optional single sign-on (OpenID Connect), added in the Dashboard when you pick a provider:
+      # CROSSSIGHT_OIDC_ISSUER, CROSSSIGHT_OIDC_CLIENT_ID, CROSSSIGHT_OIDC_CLIENT_SECRET,
+      # CROSSSIGHT_OIDC_REDIRECT_URI. Connector passwords can be stored encrypted in the app, or
+      # still read from variables such as IICS_PROD_PASSWORD added here.
 
   - type: web
     name: crosssight-web

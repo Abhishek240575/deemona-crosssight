@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -28,25 +30,101 @@ class Base(DeclarativeBase):
     pass
 
 
+# Roles, most privileged first. Permissions per role live in app/security/rbac.py.
+ROLES = (
+    "super_admin",
+    "tenant_admin",
+    "data_engineering_analyst",
+    "etl_operations_operator",
+    "read_only_auditor",
+)
+
+
+class Tenant(Base):
+    """A customer organisation. Every incident, connector and user belongs to exactly one."""
+
+    __tablename__ = "tenants"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(63), unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)  # stored lower-case
+    full_name: Mapped[str] = mapped_column(String(200), default="")
+    role: Mapped[str] = mapped_column(String(40))
+    # NULL means the user can only sign in through SSO.
+    password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # "<issuer>|<sub>" once the user has signed in through OpenID Connect.
+    oidc_subject: Mapped[str | None] = mapped_column(String(500), nullable=True, unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Bumped on deactivation, role change and password change: invalidates issued tokens.
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
+    failed_login_count: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    tenant: Mapped[Tenant] = relationship(lazy="joined")
+
+
+class AuditLog(Base):
+    """Append-only record of security-relevant actions. A database trigger rejects UPDATE and
+    DELETE on this table."""
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tenants.id"), nullable=True)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    actor_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    action: Mapped[str] = mapped_column(String(80))
+    outcome: Mapped[str] = mapped_column(String(20), default="success")  # success|denied|failure
+    target_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    target_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    details: Mapped[dict] = mapped_column(JsonType, default=dict)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (Index("ix_audit_logs_tenant_created", "tenant_id", "created_at"),)
+
+
 class Connector(Base):
-    """A configured source system. Holds non-secret settings only; the password is read
-    at call time from the environment variable named in `secret_env`."""
+    """A configured source system. The password is either stored encrypted
+    (`secret_ciphertext`, see app/security/crypto.py) or read at call time from the
+    environment variable named in `secret_env`. It is never returned by the API."""
 
     __tablename__ = "connectors"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(String(120), unique=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
     platform: Mapped[str] = mapped_column(String(20))  # iics
     config: Mapped[dict] = mapped_column(JsonType, default=dict)  # login_url, username
-    secret_env: Mapped[str] = mapped_column(String(120))
+    secret_env: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    secret_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_connectors_tenant_name"),)
 
 
 class Incident(Base):
     __tablename__ = "incidents"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     title: Mapped[str] = mapped_column(String(300))
     platform: Mapped[str] = mapped_column(String(20))
     source: Mapped[str] = mapped_column(String(30))  # upload | iics_api | paste
