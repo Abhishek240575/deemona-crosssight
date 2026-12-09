@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSession } from "@/components/Session";
+import { SsoSettings } from "@/components/SsoSettings";
 import { api, Tenant, User } from "@/lib/api";
 import { can, ROLE_LABELS } from "@/lib/auth";
 
@@ -171,6 +172,7 @@ export default function AdminPage() {
         <div className="panel"><a href="/admin/ai-usage">AI usage and cost dashboard →</a> <span className="muted">Claude tokens and estimated cost, per model and per tenant.</span></div>
       )}
       {can(me, "users:read") && <Users />}
+      {can(me, "sso:manage") && <SsoSettings />}
       {can(me, "tenants:manage") && <Tenants />}
       <MyPassword />
     </>

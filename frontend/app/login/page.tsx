@@ -13,6 +13,7 @@ function LoginForm() {
   const params = useSearchParams();
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [email, setEmail] = useState("");
+  const [ssoEmail, setSsoEmail] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(params.get("error"));
   const [busy, setBusy] = useState(false);
@@ -28,7 +29,14 @@ function LoginForm() {
       {err && <div className="banner err">{err}</div>}
       {config?.sso_enabled && (
         <>
-          <button onClick={() => window.location.assign(api.ssoLoginUrl())}>{config.sso_label}</button>
+          {config.sso_by_email ? (
+            <form onSubmit={(e) => { e.preventDefault(); window.location.assign(api.ssoLoginUrl(ssoEmail.trim())); }}>
+              <input type="email" required autoComplete="username" placeholder="Work e-mail" value={ssoEmail} onChange={(e) => setSsoEmail(e.target.value)} />
+              <button type="submit">Continue with single sign-on</button>
+            </form>
+          ) : (
+            <button onClick={() => window.location.assign(api.ssoLoginUrl())}>{config.sso_label}</button>
+          )}
           {config.local_login && <div className="divider">or with a password</div>}
         </>
       )}

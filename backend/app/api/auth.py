@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import Tenant, User
+from ..models import Tenant, TenantSSO, User
 from ..schemas import AuthConfigOut, LoginIn, MeOut, PasswordChangeIn, TenantOut, TokenOut, UserOut
-from ..security import audit, oidc
+from ..security import audit, oidc, sso
+from ..security.crypto import EncryptionUnavailable
 from ..security.deps import AuthContext, current_context
 from ..security.passwords import DUMMY_HASH, hash_password, verify_password
 from ..security.rbac import PERMISSIONS, ROLE_LABELS, Role
@@ -50,9 +51,11 @@ def _issue(db: Session, user: User) -> TokenOut:
 
 
 @router.get("/config", response_model=AuthConfigOut)
-def auth_config():
+def auth_config(db: Session = Depends(get_db)):
     s = get_settings()
-    return AuthConfigOut(local_login=s.local_login_enabled, sso_enabled=s.oidc_enabled, sso_label=s.oidc_display_name)
+    tenant_sso = db.scalar(select(TenantSSO.id).where(TenantSSO.enabled.is_(True)).limit(1)) is not None
+    return AuthConfigOut(local_login=s.local_login_enabled, sso_enabled=s.oidc_enabled or tenant_sso,
+                         sso_label=s.oidc_display_name if s.oidc_enabled else "Single sign-on", sso_by_email=tenant_sso)
 
 
 @router.post("/login", response_model=TokenOut)
@@ -89,6 +92,10 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         audit.record_now("auth.login", tenant_id=user.tenant_id, actor_id=user.id, actor_email=email,
                          outcome="denied", details={"reason": "inactive"}, request=request)
         raise HTTPException(403, "This account is disabled.")
+    if user.role != Role.SUPER_ADMIN and sso.sso_only_for(db, user.tenant_id):
+        audit.record_now("auth.login", tenant_id=user.tenant_id, actor_id=user.id, actor_email=email,
+                         outcome="denied", details={"reason": "sso_only"}, request=request)
+        raise HTTPException(403, "Your organisation requires single sign-on. Use the single sign-on button.")
 
     out = _issue(db, user)
     audit.record_now("auth.login", tenant_id=user.tenant_id, actor_id=user.id, actor_email=email,
@@ -136,16 +143,36 @@ def _back_to_ui(path: str) -> RedirectResponse:
     return r
 
 
+def _provider_from_request(db: Session, request: Request, email: str | None, org: str | None):
+    """(provider, tenant SSO config or None) for a sign-in request, or an error message."""
+    cfg = None
+    if email:
+        cfg = sso.find_by_email(db, email)
+    elif org:
+        cfg = sso.find_by_slug(db, org)
+    if cfg is not None:
+        try:
+            return sso.provider_for(cfg, request), cfg, None
+        except EncryptionUnavailable:
+            return None, None, "Single sign-on for your organisation cannot be used right now. Ask your administrator."
+    if get_settings().oidc_enabled:
+        return oidc.platform_provider(), None, None
+    if email or org:
+        return None, None, "No single sign-on is set up for this e-mail domain. Sign in with your password."
+    return None, None, "Single sign-on is not configured."
+
+
 @router.get("/oidc/login")
-def oidc_login(request: Request):
-    s = get_settings()
-    if not s.oidc_enabled:
-        raise HTTPException(404, "Single sign-on is not configured.")
+def oidc_login(request: Request, email: str | None = None, org: str | None = None, db: Session = Depends(get_db)):
+    provider, _, problem = _provider_from_request(db, request, email, org)
+    if problem:
+        return _back_to_ui(f"/login?error={quote(problem)}")
     flow = oidc.new_flow()
     try:
-        url = oidc.authorization_url(flow)
+        url = oidc.authorization_url(provider, flow)
     except oidc.OIDCError as exc:
         return _back_to_ui(f"/login?error={quote(str(exc))}")
+    flow["p"] = provider.key
     r = RedirectResponse(url, status_code=302)
     r.set_cookie(_STATE_COOKIE, sign_state(flow), max_age=600, httponly=True,
                  secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
@@ -153,23 +180,46 @@ def oidc_login(request: Request):
     return r
 
 
+def _deny(request: Request, reason: str, message: str, *, tenant_id=None, user: User | None = None,
+          email: str | None = None, outcome: str = "denied", details: dict | None = None) -> RedirectResponse:
+    audit.record_now("auth.sso_login", tenant_id=user.tenant_id if user else tenant_id, actor_id=user.id if user else None,
+                     actor_email=user.email if user else email, outcome=outcome,
+                     details={"reason": reason, **(details or {})}, request=request)
+    return _back_to_ui(f"/login?error={quote(message)}")
+
+
 @router.get("/oidc/callback")
 def oidc_callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None,
                   db: Session = Depends(get_db)):
-    if not get_settings().oidc_enabled:
-        raise HTTPException(404, "Single sign-on is not configured.")
     if error:
-        audit.record_now("auth.sso_login", outcome="failure", details={"reason": f"provider: {error}"}, request=request)
-        return _back_to_ui(f"/login?error={quote('The sign-in was cancelled or refused by the provider.')}")
+        return _deny(request, f"provider: {error}", "The sign-in was cancelled or refused by the provider.", outcome="failure")
     flow = read_state(request.cookies.get(_STATE_COOKIE, ""))
     if not flow or not code or not state or state != flow.get("state"):
-        audit.record_now("auth.sso_login", outcome="failure", details={"reason": "state_mismatch"}, request=request)
-        return _back_to_ui(f"/login?error={quote('The sign-in expired. Please try again.')}")
+        return _deny(request, "state_mismatch", "The sign-in expired. Please try again.", outcome="failure")
+
+    cfg: TenantSSO | None = None
+    key = flow.get("p", "platform")
+    if key == "platform":
+        if not get_settings().oidc_enabled:
+            raise HTTPException(404, "Single sign-on is not configured.")
+        provider = oidc.platform_provider()
+    else:
+        try:
+            cfg = db.get(TenantSSO, uuid.UUID(key))
+        except ValueError:
+            cfg = None
+        if cfg is None or not cfg.enabled:
+            return _deny(request, "sso_disabled", "Single sign-on for your organisation is turned off.", outcome="failure")
+        try:
+            provider = sso.provider_for(cfg, request)
+        except EncryptionUnavailable:
+            return _deny(request, "secret_unreadable", "Single sign-on failed. Ask your administrator to check the SSO settings.",
+                         tenant_id=cfg.tenant_id, outcome="failure")
     try:
-        claims = oidc.exchange_code(code, flow)
+        claims = oidc.exchange_code(provider, code, flow)
     except oidc.OIDCError as exc:
-        audit.record_now("auth.sso_login", outcome="failure", details={"reason": str(exc)}, request=request)
-        return _back_to_ui(f"/login?error={quote('Single sign-on failed. Ask your administrator to check the SSO settings.')}")
+        return _deny(request, str(exc), "Single sign-on failed. Ask your administrator to check the SSO settings.",
+                     tenant_id=cfg.tenant_id if cfg else None, outcome="failure")
 
     subject = f"{claims.get('iss')}|{claims['sub']}"
     email = oidc.email_from_claims(claims)
@@ -178,18 +228,53 @@ def oidc_callback(request: Request, code: str | None = None, state: str | None =
         user = db.scalar(select(User).where(User.email == email))
         if user is not None and user.oidc_subject and user.oidc_subject != subject:
             user = None  # already linked to a different SSO identity
+    tid = cfg.tenant_id if cfg else None
+    if cfg is not None and user is not None and user.tenant_id != cfg.tenant_id:
+        # A tenant's identity provider can only sign in that tenant's users.
+        return _deny(request, "other_tenant", "Your account has not been added to CrossSight yet. Ask your administrator.",
+                     tenant_id=tid, email=email)
+
+    role: str | None = None
+    if cfg is not None and cfg.role_mapping and not (user and user.role == Role.SUPER_ADMIN):
+        groups = oidc.groups_from_claims(claims, cfg.groups_claim)
+        if groups is None:
+            return _deny(request, "groups_overage", "You are in too many groups for the sign-in token to list them. "
+                         "Ask your administrator to use app roles or filter the groups sent to CrossSight.", tenant_id=tid, email=email)
+        role = sso.mapped_role(cfg.role_mapping, groups)
+        if role is None:
+            return _deny(request, "no_mapped_group", "You are not in a group that has access to CrossSight. Ask your administrator.",
+                         tenant_id=tid, user=user, email=email)
+
+    created = False
     if user is None:
-        audit.record_now("auth.sso_login", actor_email=email, outcome="denied",
-                         details={"reason": "not_provisioned"}, request=request)
-        return _back_to_ui(f"/login?error={quote('Your account has not been added to CrossSight yet. Ask your administrator.')}")
+        if not (cfg and cfg.auto_provision and role and email and sso.domain_of(email) in (cfg.email_domains or [])):
+            return _deny(request, "not_provisioned", "Your account has not been added to CrossSight yet. Ask your administrator.",
+                         tenant_id=tid, email=email)
+        user = User(tenant_id=cfg.tenant_id, email=email, full_name=str(claims.get("name") or "")[:200], role=role)
+        db.add(user)
+        db.flush()
+        db.refresh(user)
+        created = True
     if not user.is_active or (not user.tenant.is_active and user.role != Role.SUPER_ADMIN):
-        audit.record_now("auth.sso_login", tenant_id=user.tenant_id, actor_id=user.id, actor_email=user.email,
-                         outcome="denied", details={"reason": "inactive"}, request=request)
-        return _back_to_ui(f"/login?error={quote('This account is disabled.')}")
+        return _deny(request, "inactive", "This account is disabled.", user=user)
+
+    role_change = None
+    if role and role != user.role and not created:
+        role_change = {"from": user.role, "to": role}
+        user.role = role
+        user.token_version += 1  # sessions issued under the old role stop working
     linked = user.oidc_subject is None
     user.oidc_subject = subject
     out = _issue(db, user)
+    if created:
+        audit.record_now("user.create", tenant_id=user.tenant_id, actor_id=user.id, actor_email=user.email,
+                         target_type="user", target_id=user.id, details={"via": "sso_auto_provision", "role": role},
+                         request=request)
+    if role_change:
+        audit.record_now("user.role_synced", tenant_id=user.tenant_id, actor_id=user.id, actor_email=user.email,
+                         target_type="user", target_id=user.id, details={**role_change, "via": "sso_groups"}, request=request)
     audit.record_now("auth.sso_login", tenant_id=user.tenant_id, actor_id=user.id, actor_email=user.email,
-                     details={"method": "oidc", "linked_now": linked}, request=request)
+                     details={"method": "oidc", "provider": cfg.provider if cfg else "platform", "linked_now": linked},
+                     request=request)
     # The token travels in the URL fragment, which browsers never send to a server.
     return _back_to_ui(f"/auth/callback#token={out.access_token}")

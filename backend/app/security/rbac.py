@@ -34,6 +34,7 @@ class Perm(StrEnum):
     CONNECTORS_MANAGE = "connectors:manage"  # create, delete, set credentials
     USERS_READ = "users:read"
     USERS_MANAGE = "users:manage"
+    SSO_MANAGE = "sso:manage"  # configure the tenant's identity provider and group-to-role mapping
     SLA_MANAGE = "sla:manage"  # configure pipeline SLAs, owners and escalation rules
     AUDIT_READ = "audit:read"
     USAGE_READ = "usage:read"  # AI usage and cost dashboard

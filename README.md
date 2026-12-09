@@ -149,7 +149,7 @@ API starts (`alembic upgrade head` / `alembic downgrade -1` from `backend/` also
 
 ## Security notes
 
-- Sign-in is required (password or OpenID Connect SSO). Data is isolated per tenant and access is
+- Sign-in is required (password, or single sign-on through each tenant's Okta or Microsoft Entra ID, with group-to-role mapping). Data is isolated per tenant and access is
   controlled by five roles; see "Sign-in, users and tenants" in `docs/deploy-render.md`.
 - Security-relevant actions are written to an append-only audit log.
 - Logs can contain hostnames, user names and data values; they are stored in PostgreSQL and the
