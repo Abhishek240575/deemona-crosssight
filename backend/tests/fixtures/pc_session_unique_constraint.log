@@ -1,0 +1,20 @@
+2024-03-15 02:14:33 : INFO : (8812 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6014 : Initializing session [s_m_LOAD_DIM_CUSTOMER] at [Fri Mar 15 02:14:33 2024].
+2024-03-15 02:14:33 : INFO : (8812 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6683 : Repository Name: [REP_DW_PROD]
+2024-03-15 02:14:33 : INFO : (8812 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6684 : Server Name: [IS_DW_PROD]
+2024-03-15 02:14:33 : INFO : (8812 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6686 : Folder: [DW_CUSTOMER]
+2024-03-15 02:14:33 : INFO : (8812 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6685 : Workflow: [wf_DAILY_CUSTOMER_LOAD] Run Instance Name: [] Run Id: [48213]
+2024-03-15 02:14:33 : INFO : (8812 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6101 : Mapping name: m_LOAD_DIM_CUSTOMER.
+2024-03-15 02:14:34 : INFO : (8812 | DIRECTOR) : (IS | IS_DW_PROD) : node01_dwprd : TM_6226 : Database connection [DW_ORA_TGT] user [DW_ETL]
+2024-03-15 02:14:35 : INFO : (8812 | READER_1_1_1) : (IS | IS_DW_PROD) : node01_dwprd : RR_4049 : SQL Query issued to database : (Fri Mar 15 02:14:35 2024)
+2024-03-15 02:14:41 : INFO : (8812 | READER_1_1_1) : (IS | IS_DW_PROD) : node01_dwprd : RR_4050 : First row returned from database to reader : (Fri Mar 15 02:14:41 2024)
+2024-03-15 02:14:52 : WARNING : (8812 | TRANSF_1_1_1) : (IS | IS_DW_PROD) : node01_dwprd : TE_7004 : Transformation Parse Warning [CUST_SEGMENT]; transformation continues...
+2024-03-15 02:15:01 : ERROR : (8812 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8229 : Database errors occurred: 
+ORA-00001: unique constraint (DW.PK_DIM_CUSTOMER) violated
+
+Database driver error...
+Function Name : Execute Multiple
+SQL Stmt : INSERT INTO DIM_CUSTOMER(CUSTOMER_KEY,CUSTOMER_ID,CUST_NAME,CUST_SEGMENT,LOAD_DT) VALUES ( ?, ?, ?, ?, ?)
+2024-03-15 02:15:01 : ERROR : (8812 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8425 : ERROR: Writer execution failed.
+2024-03-15 02:15:01 : ERROR : (8812 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8114 : Error executing remaining SQL statements in the commit interval.
+2024-03-15 02:15:02 : INFO : (8812 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8333 : Rolling back all the targets due to fatal session error.
+2024-03-15 02:15:02 : ERROR : (8812 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6020 : Session [s_m_LOAD_DIM_CUSTOMER] completed with failure.

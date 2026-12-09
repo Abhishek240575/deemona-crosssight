@@ -1,0 +1,5 @@
+INFO : LM_36435 [Fri Mar 15 02:14:30 2024] : (8810|2911) Starting execution of workflow [wf_DAILY_CUSTOMER_LOAD] in folder [DW_CUSTOMER] last saved by user [etl_admin].
+INFO : LM_36330 [Fri Mar 15 02:14:31 2024] : (8810|2911) Session task instance [s_m_LOAD_DIM_CUSTOMER]: DTM process [pid = 8812] started.
+ERROR : LM_36320 [Fri Mar 15 02:15:02 2024] : (8810|2911) Session task instance [s_m_LOAD_DIM_CUSTOMER]: Execution failed.
+WARNING : LM_36331 [Fri Mar 15 02:15:02 2024] : (8810|2911) Session task instance [s_m_LOAD_DIM_CUSTOMER] failed and its parent is configured to fail if this task fails.
+ERROR : LM_36516 [Fri Mar 15 02:15:02 2024] : (8810|2911) Workflow [wf_DAILY_CUSTOMER_LOAD]: Execution failed.

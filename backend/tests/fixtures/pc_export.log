@@ -1,0 +1,4 @@
+INFO	3/15/2024 2:14:33 AM	node01	MAPPING	TM_6014	Initializing session [s_m_X] at [Fri Mar 15 02:14:33 2024].
+ERROR	3/15/2024 2:15:01 AM	node01	READER_1_1_1	RR_4035	SQL Error [
+ORA-00942: table or view does not exist
+].

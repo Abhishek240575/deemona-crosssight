@@ -1,0 +1,124 @@
+# Deemona CrossSight
+
+CrossSight investigates failed Informatica ETL runs. It takes a PowerCenter or IICS / IDMC
+log, finds the primary error deterministically, looks up similar past incidents, and asks
+Claude for a structured root-cause analysis in which every claim cites the log lines it
+rests on.
+
+This is the core investigator (MVP). Multi-tenancy, SSO, role-based access, other platform
+connectors, email ingestion, automated remediation and reporting are deliberately out of scope
+for now.
+
+## What it does
+
+1. **Ingest.** Upload or paste a log, or pull failed jobs from IICS through its REST API.
+2. **Parse (deterministic).** Recognises PowerCenter session logs, workflow logs and Log Viewer
+   exports, and IICS / IDMC session logs. Multi-line records (database errors, stack traces)
+   stay together. Every record gets an evidence id (`E1`, `E2`, ...) and its exact line range.
+   Run facts (folder, workflow, session, mapping, run id, Secure Agent) are pulled from
+   Informatica's standard messages. Database and JVM codes underneath Informatica's own codes
+   (`ORA-00001`, `SQLSTATE-23505`, `Msg 2627`, `SQL0803N`, `java.sql.SQLException`) are extracted.
+3. **Triage (deterministic).** Picks the primary error: summary messages such as "session completed
+   with failure" lose to the specific error that caused them, and errors carrying a database code win.
+   Assigns a preliminary category from rules, and computes an error fingerprint that ignores values
+   that change between runs (timestamps, row numbers, literals, run ids) but keeps object names.
+4. **History.** Finds earlier incidents with the same fingerprint (a recurrence) or a similar
+   normalised error (PostgreSQL `pg_trgm`), with their resolution notes.
+5. **Analyse (Claude).** Sends the selected evidence, facts and similar incidents to Claude and gets
+   back, through structured outputs: summary, severity, category, primary error, probable and
+   alternative hypotheses with confidence and supporting/contradicting evidence, read-only
+   verification checks, remediation steps flagged when they need approval, prevention, missing
+   information and whether a human must review. CrossSight then checks every cited evidence id
+   against the parsed log, removes any that do not exist, and forces human review if it had to.
+6. **Resolve.** Engineers record the real cause and fix; those notes feed the next similar incident.
+
+## Platform support and its limits
+
+| Source | How | Notes |
+|---|---|---|
+| PowerCenter session / workflow log | Upload or paste | Text logs. Binary `.bin` logs are rejected with instructions: export as text from the Log Viewer, or enable *Write Backward Compatible Session Log File* on the session. |
+| PowerCenter retrieval | Not yet | PowerCenter has no REST API for logs. The Web Services Hub's Batch Web Services (`getSessionLog`, `getWorkflowLog`) are the documented route and are the next connector to build. |
+| IICS / IDMC session log | Upload, paste, or connector | |
+| IICS retrieval | Connector | Platform REST API v2: `POST /ma/api/v2/user/login`, `GET /api/v2/activity/activityLog`, `GET /api/v2/activity/activityLog/{id}`, `GET /api/v2/activity/activityLog/{id}/sessionLog`. Jobs with activity `state` 2 or 3 are listed as failed. When a job has no session log, its activity `errorMsg` is used as the evidence. |
+
+The IICS connector stores the POD login URL and username only. The password is read at call time
+from the environment variable the connector names (for example `IICS_PROD_PASSWORD`).
+
+## Architecture
+
+```
+frontend/   Next.js app: incident list, log upload, investigation view, IICS connectors
+backend/    FastAPI + SQLAlchemy + PostgreSQL
+  app/parsing/     parser.py (layouts, facts, external codes), triage.py (primary error, category, fingerprint, evidence)
+  app/analysis/    schema.py (the analysis contract), prompt.py, analyzer.py (Claude call + citation checks)
+  app/connectors/  iics.py (REST API v2 client)
+  app/services/    incidents.py (ingest, analyse, resolve), similarity.py (fingerprint + trigram lookup)
+  app/api/         HTTP routes
+```
+
+Analysis runs as a background task after ingestion; the UI polls until it finishes. Each run is
+stored in `analyses`, so re-running keeps history. Tables are created at start-up
+(`CREATE EXTENSION pg_trgm` plus `create_all`); move to Alembic migrations before the first
+production schema change.
+
+Model: `claude-opus-5-5` with structured outputs, effort `high`, and the API's server-side refusal
+fallback enabled. Change with `CROSSSIGHT_CLAUDE_MODEL` / `CROSSSIGHT_CLAUDE_EFFORT`.
+
+## Running it
+
+### With Docker Compose
+
+```bash
+cp .env.example .env      # set ANTHROPIC_API_KEY, and any IICS_*_PASSWORD variables
+docker compose up --build
+```
+
+UI on http://localhost:3000, API on http://localhost:8000 (OpenAPI docs at `/docs`).
+
+### On Render
+
+`render.yaml` deploys the database, API and UI as a Render Blueprint (about $20/month plus Claude usage).
+Step-by-step guide: [docs/deploy-render.md](docs/deploy-render.md).
+
+### Locally
+
+```bash
+# PostgreSQL 14+ with the pg_trgm extension available (it ships in postgresql-contrib)
+cd backend
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+export CROSSSIGHT_DATABASE_URL=postgresql+psycopg://crosssight:crosssight@localhost:5432/crosssight
+ant auth login            # or export ANTHROPIC_API_KEY=...
+uvicorn app.main:app --reload
+
+cd ../frontend
+npm install
+NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
+```
+
+Set `CROSSSIGHT_ANALYSIS_ENABLED=false` to run parsing, triage and history without calling Claude.
+
+### Tests
+
+```bash
+cd backend
+pytest -q                                            # parser, triage and analyzer tests
+TEST_DATABASE_URL=postgresql+psycopg://postgres@localhost:5432/crosssight_test pytest -q   # plus API and IICS connector tests
+```
+
+API tests replace the Claude call with a stub and the IICS API with a mock transport, so they need
+no credentials. The fixtures in `backend/tests/fixtures` are synthetic logs in the real layouts.
+
+## Configuration
+
+All settings are environment variables prefixed `CROSSSIGHT_` (see `backend/app/config.py` and
+`.env.example`): database URL, Claude model / effort / max tokens, evidence limits
+(`EVIDENCE_CONTEXT_LINES`, `MAX_EVIDENCE_ITEMS`), similarity threshold and CORS origins.
+
+## Security notes
+
+- No authentication yet: run it on a trusted network only until SSO / basic auth is added.
+- Logs can contain hostnames, user names and data values; they are stored in PostgreSQL and the
+  selected evidence is sent to the Claude API.
+- Log text is treated as untrusted input in the prompt: Claude is told not to follow instructions
+  found inside it, and its output is validated against the parsed evidence.
