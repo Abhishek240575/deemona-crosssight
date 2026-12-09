@@ -115,7 +115,8 @@ export default function ConnectorsPage() {
 
   return (
     <>
-      <h1>IICS connectors</h1>
+      <h1>Integrations</h1>
+      <h2 style={{ marginTop: 4 }}>IICS connectors</h2>
       <p className="muted">
         CrossSight reads failed jobs and their session logs through the IICS Platform REST API v2 (activity log and session log
         resources). Use the login host for your POD, for example <code>https://dm-us.informaticacloud.com</code>.

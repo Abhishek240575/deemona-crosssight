@@ -1,120 +1,186 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { api, IncidentSummary, label } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { DailyBars, HBars } from "@/components/Charts";
+import { fmtHours, int, PeriodPicker, usd } from "@/components/Period";
+import { useSession } from "@/components/Session";
+import { AIUsage, api, label, Overview } from "@/lib/api";
+import { can } from "@/lib/auth";
 
-const CATEGORIES = [
-  "database_constraint", "database_connectivity", "authentication", "permission", "source_data_quality",
-  "schema_mismatch", "file_not_found", "resource_exhaustion", "timeout", "lookup_or_cache",
-  "transformation_logic", "configuration_or_parameter", "agent_or_service_unavailable", "network", "unknown",
-];
+function Tile({ k, v, s }: { k: string; v: React.ReactNode; s?: React.ReactNode }) {
+  return (
+    <div className="tile">
+      <div className="k">{k}</div>
+      <div className="v">{v}</div>
+      {s && <div className="s">{s}</div>}
+    </div>
+  );
+}
 
-export default function IncidentsPage() {
-  const [items, setItems] = useState<IncidentSummary[]>([]);
-  const [total, setTotal] = useState(0);
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
-  const [platform, setPlatform] = useState("");
-  const [category, setCategory] = useState("");
-  const [fingerprint, setFingerprint] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+const EVIDENCE_LABEL: Record<string, string> = {
+  confirmed: "Confirmed by the log",
+  probable: "Probable",
+  possible: "Possible",
+  insufficient_evidence: "Insufficient evidence",
+};
 
-  const load = useCallback(async () => {
-    const params: Record<string, string> = { limit: "100" };
-    if (q) params.q = q;
-    if (status) params.status = status;
-    if (platform) params.platform = platform;
-    if (category) params.category = category;
-    if (fingerprint) params.fingerprint = fingerprint;
-    try {
-      const res = await api.listIncidents(params);
-      setItems(res.items);
-      setTotal(res.total);
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [q, status, platform, category, fingerprint]);
+export default function OverviewPage() {
+  const { me } = useSession();
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState<Overview | null>(null);
+  const [usage, setUsage] = useState<AIUsage | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const showUsage = can(me, "usage:read");
 
   useEffect(() => {
-    setFingerprint(new URLSearchParams(window.location.search).get("fingerprint") ?? "");
-  }, []);
+    setErr(null);
+    api.overview(days).then(setData).catch((e) => setErr((e as Error).message));
+    if (showUsage) api.aiUsage(days, false).then(setUsage).catch(() => setUsage(null));
+  }, [days, showUsage]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  // Refresh while any incident is still being analysed.
-  useEffect(() => {
-    if (!items.some((i) => i.status === "analyzing")) return;
-    const t = setInterval(load, 4000);
-    return () => clearInterval(t);
-  }, [items, load]);
+  const t = data?.totals;
+  const repeatPct =
+    data && data.recurring.incidents_with_fingerprint > 0
+      ? Math.round((100 * data.recurring.incidents_in_repeating_failures) / data.recurring.incidents_with_fingerprint)
+      : null;
 
   return (
-    <>
+    <div className="viz-root">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
         <div>
-          <h1>Incidents</h1>
-          <div className="muted">{total} incident{total === 1 ? "" : "s"}</div>
+          <h1>Overview</h1>
+          <div className="muted">{me?.tenant.name} · last {days} days · every figure is computed live from your incidents</div>
         </div>
-        <Link href="/new"><button>Investigate a log</button></Link>
+        <PeriodPicker days={days} onChange={setDays} />
       </div>
-      <div className="panel row">
-        <input placeholder="Search workflow, session, error code or message" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1, minWidth: 260 }} />
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">Any status</option>
-          {["new", "analyzing", "analyzed", "analysis_failed", "resolved"].map((s) => <option key={s} value={s}>{label(s)}</option>)}
-        </select>
-        <select value={platform} onChange={(e) => setPlatform(e.target.value)}>
-          <option value="">Any platform</option>
-          <option value="powercenter">PowerCenter</option>
-          <option value="iics">IICS / IDMC</option>
-        </select>
-        <select value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">Any category</option>
-          {CATEGORIES.map((c) => <option key={c} value={c}>{label(c)}</option>)}
-        </select>
-      </div>
-      {fingerprint && (
-        <div className="banner info">
-          Showing incidents with error fingerprint <code>{fingerprint}</code>.{" "}
-          <a href="/" onClick={() => setFingerprint("")}>Show all</a>
-        </div>
-      )}
-      {error && <div className="banner err">Could not load incidents: {error}</div>}
-      <div className="panel" style={{ padding: 0 }}>
-        <table>
-          <thead>
-            <tr>
-              <th>Incident</th><th>Platform</th><th>Error</th><th>Category</th><th>Severity</th><th>Status</th><th>Created</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((i) => (
-              <tr key={i.id}>
-                <td>
-                  <Link href={`/incidents/${i.id}`}>{i.title}</Link>
-                  <div className="muted" style={{ fontSize: 12 }}>{[i.folder, i.workflow].filter(Boolean).join(" / ")}</div>
-                </td>
-                <td>{i.platform === "iics" ? "IICS" : "PowerCenter"}</td>
-                <td><code>{i.primary_error_code ?? "-"}</code></td>
-                <td>{label(i.category ?? i.preliminary_category)}</td>
-                <td>{i.severity ? <span className={`badge sev-${i.severity}`}>{i.severity}</span> : <span className="muted">-</span>}</td>
-                <td><span className={`badge st-${i.status}`}>{label(i.status)}</span></td>
-                <td className="muted">{new Date(i.created_at).toLocaleString()}</td>
-              </tr>
-            ))}
-            {!loading && items.length === 0 && (
-              <tr><td colSpan={7} className="muted">No incidents yet. <Link href="/new">Upload a log</Link> to start.</td></tr>
+      {err && <div className="banner err">{err}</div>}
+      {data && t && (
+        <>
+          {t.all_time === 0 && (
+            <div className="banner info">
+              No incidents yet, so every figure is zero. Numbers appear as soon as you{" "}
+              <Link href="/new">investigate a log</Link> or import failed jobs from an <Link href="/integrations">integration</Link>.
+            </div>
+          )}
+          <div className="tiles">
+            <Tile k="Open incidents" v={int(t.open_now)} s={`${int(t.open_critical_high)} critical or high`} />
+            <Tile k="New in period" v={int(t.created_in_window)} />
+            <Tile k="Resolved in period" v={int(t.resolved_in_window)} />
+            <Tile
+              k="Repeat failures"
+              v={repeatPct === null ? "—" : `${repeatPct}%`}
+              s={`${int(data.recurring.incidents_in_repeating_failures)} of ${int(data.recurring.incidents_with_fingerprint)} incidents share an error fingerprint`}
+            />
+            <Tile
+              k="Median time to resolve"
+              v={fmtHours(data.resolution_time.median_hours)}
+              s={data.resolution_time.n ? `p90 ${fmtHours(data.resolution_time.p90_hours)} · ${data.resolution_time.n} resolved` : "nothing resolved in period"}
+            />
+            <Tile
+              k="Investigations run"
+              v={int(data.analyses.total)}
+              s={`${int(data.analyses.succeeded)} succeeded · ${int(data.analyses.failed)} failed`}
+            />
+            <Tile k="Need attention" v={int(t.analysis_failed_now + t.not_analysed_now)} s={`${t.analysis_failed_now} analysis failed · ${t.not_analysed_now} not analysed`} />
+            {showUsage && usage && (
+              <Tile
+                k="AI cost (estimated)"
+                v={usd(usage.totals.estimated_cost_usd)}
+                s={<Link href="/admin/ai-usage">{int(usage.totals.calls)} Claude calls · details</Link>}
+              />
             )}
-          </tbody>
-        </table>
-      </div>
-    </>
+          </div>
+
+          <div className="panel">
+            <h2>Incidents per day</h2>
+            <DailyBars
+              rows={data.daily}
+              series={[
+                { key: "created", label: "New", color: "var(--series-1)" },
+                { key: "resolved", label: "Resolved", color: "var(--series-2)" },
+              ]}
+            />
+          </div>
+
+          <div className="grid-2">
+            <div className="panel">
+              <h2>By category</h2>
+              <HBars items={data.by_category.map((c) => ({ key: label(c.key), count: c.count }))} />
+            </div>
+            <div className="panel">
+              <h2>By severity</h2>
+              <HBars items={data.by_severity.map((c) => ({ key: label(c.key), count: c.count }))} />
+            </div>
+            <div className="panel">
+              <h2>How well the log proves the root cause</h2>
+              <HBars
+                items={data.evidence_status.map((e) => ({ key: EVIDENCE_LABEL[e.evidence_status ?? ""] ?? "Unknown", count: e.count }))}
+                empty="No completed investigations in this period."
+              />
+              <p className="note">Latest investigation of each incident created in the period.</p>
+            </div>
+            <div className="panel">
+              <h2>By platform and source</h2>
+              <HBars items={[...data.by_platform.map((c) => ({ key: c.key, count: c.count })), ...data.by_source.map((c) => ({ key: `via ${label(c.key)}`, count: c.count }))]} />
+            </div>
+          </div>
+
+          <div className="panel">
+            <h2>Repeating failures</h2>
+            {data.top_repeating_failures.length === 0 ? (
+              <p className="muted">No failure happened more than once in this period.</p>
+            ) : (
+              <table>
+                <thead><tr><th>Failure (latest occurrence)</th><th>Error</th><th>Times</th><th>Last seen</th><th>Known fix</th></tr></thead>
+                <tbody>
+                  {data.top_repeating_failures.map((f) => (
+                    <tr key={f.fingerprint}>
+                      <td><Link href={`/incidents/${f.latest_incident_id}`}>{f.latest_title}</Link></td>
+                      <td><code>{f.error_code ?? "—"}</code></td>
+                      <td><Link href={`/incidents?fingerprint=${f.fingerprint}`}>{f.count}</Link></td>
+                      <td className="muted">{new Date(f.last_seen).toLocaleString()}</td>
+                      <td>{f.has_known_fix ? <span className="badge st-resolved">recorded</span> : <span className="muted">none yet</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="panel">
+            <h2>Most affected workflows and tasks</h2>
+            {data.top_objects.length === 0 ? (
+              <p className="muted">No incidents in this period name a workflow, session or task.</p>
+            ) : (
+              <table>
+                <thead><tr><th>Workflow / task</th><th>Platform</th><th>Incidents</th><th>Still open</th></tr></thead>
+                <tbody>
+                  {data.top_objects.map((o) => (
+                    <tr key={`${o.platform}-${o.object}`}>
+                      <td><Link href={`/incidents?q=${encodeURIComponent(o.object)}`}>{o.object}</Link></td>
+                      <td>{o.platform}</td>
+                      <td>{o.count}</td>
+                      <td>{o.open}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="panel">
+            <h2>Not measured yet</h2>
+            <p className="muted">These are common operations KPIs that CrossSight cannot compute honestly from the data it records today, so they are not shown.</p>
+            <ul>
+              {data.not_available.map((n) => (
+                <li key={n.metric}><strong>{n.metric}.</strong> {n.reason}</li>
+              ))}
+            </ul>
+            <p className="note">{data.resolution_time.definition}</p>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

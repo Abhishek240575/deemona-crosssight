@@ -135,6 +135,18 @@ Auth0, Keycloak and others. Choosing one is up to you (some charge per user). On
 Set `CROSSSIGHT_LOCAL_LOGIN_ENABLED=false` to allow SSO only (keep one Super Administrator who can
 sign in through SSO first).
 
+## Dashboards
+
+**Overview** shows incident KPIs for the selected period, and **Administration > AI usage and
+cost** shows Claude calls, tokens and estimated cost per model and per tenant (Super Administrators
+can compare all tenants). Every figure is computed from the database at request time.
+
+The AI cost is an estimate: recorded token counts times Anthropic's list prices
+(`backend/app/services/pricing.py`, checked 2026-12-09). It ignores caching and batch discounts and
+taxes; your Anthropic invoice is authoritative. If prices change or you use another model, set
+`CROSSSIGHT_AI_PRICES` on crosssight-api, for example `{"claude-opus-5-5": [4, 20]}` (USD per
+million input and output tokens). No other new variables are needed.
+
 ## IICS connectors
 
 For each IICS org you want to pull failed jobs from, open **IICS connectors** in CrossSight, add a
