@@ -241,7 +241,7 @@ def ai_usage(
         db,
         f"""
         SELECT u.tenant_id::text AS tenant_id, tn.name AS tenant_name, (u.created_at AT TIME ZONE 'UTC')::date AS day,
-               u.model, count(*) AS calls,
+               u.model, u.purpose, count(*) AS calls,
                count(*) FILTER (WHERE u.status = 'succeeded') AS succeeded,
                count(*) FILTER (WHERE u.input_tokens IS NULL) AS calls_without_usage,
                COALESCE(sum(u.input_tokens), 0) AS input_tokens,
@@ -249,7 +249,7 @@ def ai_usage(
                count(DISTINCT u.incident_id) AS incidents
         FROM ai_usage_events u JOIN tenants tn ON tn.id = u.tenant_id
         WHERE {scope} AND u.created_at >= :since
-        GROUP BY 1, 2, 3, 4
+        GROUP BY 1, 2, 3, 4, 5
         """,
         **p,
     )
@@ -267,11 +267,13 @@ def ai_usage(
     by_model: dict[str, dict[str, Any]] = {}
     by_tenant: dict[str, dict[str, Any]] = {}
     by_day: dict[str, dict[str, Any]] = {}
+    by_purpose: dict[str, dict[str, Any]] = {}
     for r in grain:
         cost = estimate_usd(r["model"], r["input_tokens"], r["output_tokens"], table)
         add(totals, r, cost)
         add(by_model.setdefault(r["model"], {"model": r["model"]}), r, cost)
         add(by_tenant.setdefault(r["tenant_id"], {"tenant_id": r["tenant_id"], "tenant_name": r["tenant_name"]}), r, cost)
+        add(by_purpose.setdefault(r["purpose"], {"purpose": r["purpose"]}), r, cost)
         add(by_day.setdefault(r["day"].isoformat(), {"day": r["day"].isoformat()}), r, cost)
 
     # Zero-fill the daily series so gaps read as "no usage", not missing data.
@@ -287,9 +289,11 @@ def ai_usage(
     totals.setdefault("estimated_cost_usd", 0.0)
     totals["incidents_analysed"] = incidents
     totals["avg_cost_per_call_usd"] = totals["estimated_cost_usd"] / totals["calls"] if totals["calls"] else None
-    totals["avg_cost_per_incident_usd"] = totals["estimated_cost_usd"] / incidents if incidents else None
+    # Per-incident cost counts only incident-linked work; AI Assistant questions are not tied to one incident.
+    incident_cost = sum(v["estimated_cost_usd"] for k, v in by_purpose.items() if k != "assistant")
+    totals["avg_cost_per_incident_usd"] = incident_cost / incidents if incidents else None
 
-    for d in (by_model, by_tenant):
+    for d in (by_model, by_tenant, by_purpose):
         for v in d.values():
             v.setdefault("unpriced_calls", 0)
 
@@ -301,6 +305,7 @@ def ai_usage(
         "totals": totals,
         "by_model": sorted(by_model.values(), key=lambda v: -v["estimated_cost_usd"]),
         "by_tenant": sorted(by_tenant.values(), key=lambda v: -v["estimated_cost_usd"]),
+        "by_purpose": sorted(by_purpose.values(), key=lambda v: -v["estimated_cost_usd"]),
         "daily": daily,
         "pricing": {
             "checked": PRICES_CHECKED,

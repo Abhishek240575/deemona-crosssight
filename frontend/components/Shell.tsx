@@ -19,7 +19,7 @@ export const SECTIONS: { href: string; label: string; status: Status; perm?: str
   { href: "/sla", label: "SLA & Business Impact", status: "live" },
   { href: "/remediation", label: "Remediation", status: "live" },
   { href: "/reports", label: "Reports", status: "live" },
-  { href: "/assistant", label: "AI Assistant", status: "later" },
+  { href: "/assistant", label: "AI Assistant", status: "live", perm: "assistant:use" },
   { href: "/admin", label: "Administration", status: "live", perm: "users:read" },
   { href: "/audit", label: "Audit Logs", status: "live", perm: "audit:read" },
 ];

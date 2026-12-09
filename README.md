@@ -73,6 +73,24 @@ Delivery goes to webhooks configured per tenant (`remediation:settings`): Slack,
 (for example a ServiceNow or Jira inbound webhook). Webhook URLs are encrypted, https only, and must resolve to public
 addresses. Tickets are numbered CS-1, CS-2... in CrossSight and are also posted to the ticket webhook when one is set.
 
+## AI Assistant
+
+The assistant answers questions only from the tenant's own incident records (`backend/app/services/assistant.py`).
+Retrieval is plain SQL filtered by tenant: keyword matches over each incident's title, objects, error, resolution
+notes and latest root cause come first, then the most recent incidents, up to `CROSSSIGHT_ASSISTANT_MAX_RECORDS`
+(default 15). Those records go to Claude labelled [I1], [I2]... with tenant counts as [STATS]; raw logs are not sent.
+Claude must cite labels for every statement. Citations to labels that were not supplied are dropped and shown as
+warnings, and an answer with no citations is marked unverified. Instructions found inside records are ignored, and
+the assistant cannot run queries, commands or changes.
+
+Conversations are private to the user who started them. Every role with `assistant:use` (all five roles) can ask.
+Each question is one Claude call, recorded in the AI usage ledger with purpose `assistant` (shown under "By
+feature" on the AI usage dashboard) and in the audit log, without copying the question text. Each tenant has a
+monthly token allowance, by default `CROSSSIGHT_ASSISTANT_MONTHLY_TOKENS` (500,000; 0 turns it off). A Super
+Administrator can set a tenant's own limit on the AI usage page. Once the allowance is used, questions get HTTP 429
+until the next calendar month (UTC). Two questions sent at the same moment can both pass the check, so a tenant can
+go slightly over its limit by one answer.
+
 ## Platform support and its limits
 
 | Source | How | Notes |
