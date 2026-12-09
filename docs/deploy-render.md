@@ -2,20 +2,41 @@
 
 `render.yaml` at the repository root is a Render Blueprint. It creates three resources:
 
-| Resource | Type | Default plan | Approx. cost |
-|---|---|---|---|
-| `crosssight-db` | Render Postgres 16 | `0.1c-256mb` | $6/month + $0.30 per GB of storage |
-| `crosssight-api` | Python web service (FastAPI) | `0.5c-512mb` | $7/month |
-| `crosssight-web` | Node web service (Next.js) | `0.5c-512mb` | $7/month |
+| Resource | Type | Plan in `render.yaml` |
+|---|---|---|
+| `crosssight-db` | Render Postgres 16 | `free` |
+| `crosssight-api` | Python web service (FastAPI) | `free` |
+| `crosssight-web` | Node web service (Next.js) | `free` |
 
-That is roughly **$20–21 a month** on Render's free Hobby workspace, plus Claude API usage
-(Claude Opus 5.5 is $4 per million input tokens and $20 per million output tokens; one analysis
-usually uses tens of thousands of tokens, so a few US cents to about $0.20 each).
-Prices from render.com/pricing as of December 2026; check before you deploy.
+The Blueprint is set up as a **free trial**: Render charges $0 for these three resources. You only
+pay for Claude API usage (Claude Opus 5.5 is $4 per million input tokens and $20 per million output
+tokens; one analysis is typically a few US cents to about $0.20).
 
-To try it for free, change the `plan` values to `free`. Free web services sleep after a period
-without traffic (the first request then takes up to a minute, and an analysis running at that moment
-can be lost), and free Postgres databases are time-limited, so do not keep real incidents on them.
+### Free-tier limits (from render.com/docs/free, December 2026)
+
+- **The database expires 30 days after it is created.** Render then gives a 14-day grace period to
+  upgrade it to a paid plan; after that the database and every incident in it are deleted.
+- **Free databases have no backups** and a fixed 1 GB of storage. One free database per workspace.
+- **The website and the API sleep after 15 minutes without requests.** The next visit shows a
+  loading page for about a minute while they wake (the website and the API each wake on their own,
+  so the first page load after a quiet spell can take a little longer).
+- **750 free instance hours per workspace per month**, shared by both services. Sleeping time does
+  not count, so normal trial use stays well inside it; if they run out, free services are suspended
+  until the next month.
+- An analysis runs for a minute or two inside the API while the incident page is open and polling,
+  which keeps the API awake. If you close the page straight after uploading, the analysis normally
+  still finishes, but a service that falls asleep mid-analysis would leave the incident on
+  "analysing"; use *Re-run analysis* if that happens.
+
+Do not keep incidents you need on the free database.
+
+### Moving to paid plans later
+
+Change the three `plan: free` lines in `render.yaml` to the paid plans noted next to them
+(`0.1c-256mb` for the database, about $6/month plus $0.30/GB storage; `0.5c-512mb` for each
+service, $7/month each; roughly $20/month in total), or change each resource's instance type in
+the Render Dashboard. Upgrade the database **before** the 30-day expiry (or within the 14-day grace
+period) to keep its data.
 
 ## Steps
 
@@ -50,6 +71,7 @@ The IICS user only needs to read the activity log and session logs.
 
 ## Before real use
 
+- Move off the free plans (see above).
 - **There is no login yet.** Anyone with the `onrender.com` address can open the app. Until
   authentication is added, keep the address private, or protect it (for example Cloudflare Access
   in front of a custom domain).
