@@ -53,6 +53,26 @@ anything. Engineers can record the real failure and data-recovery times on an in
 explain the business impact in plain words, on request, from the calculated facts; that call is recorded in the
 AI usage ledger as `impact_explanation`.
 
+## Remediation
+
+Five action types exist, each with a fixed, validated parameter schema (`backend/app/services/remediation.py`):
+notify the support team, create an incident ticket, escalate the incident, verify the configuration, and
+retry the failed IICS task. Retry is offered only where Informatica documents it: `POST /api/v2/job` for IICS task
+types DMASK, DRS, DSS, MTT, PCS and linear taskflows (WORKFLOW), for incidents imported through an IICS
+connector. PowerCenter has no REST API for restarting a session, so no retry is offered there. CrossSight never runs
+SQL, shell commands or configuration changes, and the language model never creates actions.
+
+Suggestions come from rules: SLA escalations that are due, severity, failure category, and what the IICS API
+supports. Every action is proposed (`remediation:propose`) and runs only after approval (`remediation:approve`).
+A production retry must be approved by someone other than the proposer. Failures are recorded and can be re-run
+up to three times. Results are verified after the action. Webhooks verify by delivery acknowledgement; escalation
+by the incident's new level; a retry by reading the run's result from the IICS activity log; a configuration check
+by a person recording the outcome. Each action keeps its own trail, and every step is also in the audit log.
+
+Delivery goes to webhooks configured per tenant (`remediation:settings`): Slack, Microsoft Teams or generic JSON
+(for example a ServiceNow or Jira inbound webhook). Webhook URLs are encrypted, https only, and must resolve to public
+addresses. Tickets are numbered CS-1, CS-2... in CrossSight and are also posted to the ticket webhook when one is set.
+
 ## Platform support and its limits
 
 | Source | How | Notes |
@@ -71,8 +91,8 @@ example `IICS_PROD_PASSWORD`). The password is never returned by the API.
 ```
 frontend/   Next.js app: 12-section shell, Overview KPIs, incidents, log upload, investigation view,
             investigations list, pipelines, incident intelligence, reports, integrations (IICS connectors),
-            administration, AI usage and cost, audit log, SLA & Business Impact. Remediation and
-            AI Assistant are marked "later" and show what they will do; they are not built yet.
+            administration, AI usage and cost, audit log, SLA & Business Impact, Remediation. The
+            AI Assistant is marked "later" and shows what it will do; it is not built yet.
 backend/    FastAPI + SQLAlchemy + PostgreSQL
   app/parsing/     parser.py (layouts, facts, external codes), triage.py (primary error, category, fingerprint, evidence)
   app/analysis/    schema.py (the analysis contract), prompt.py, analyzer.py (Claude call + citation checks)

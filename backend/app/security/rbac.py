@@ -35,6 +35,9 @@ class Perm(StrEnum):
     USERS_READ = "users:read"
     USERS_MANAGE = "users:manage"
     SSO_MANAGE = "sso:manage"  # configure the tenant's identity provider and group-to-role mapping
+    REMEDIATION_PROPOSE = "remediation:propose"  # propose actions, record verification outcomes
+    REMEDIATION_APPROVE = "remediation:approve"  # approve (and thereby execute) or reject actions
+    REMEDIATION_SETTINGS = "remediation:settings"  # notification / ticket webhooks
     SLA_MANAGE = "sla:manage"  # configure pipeline SLAs, owners and escalation rules
     AUDIT_READ = "audit:read"
     USAGE_READ = "usage:read"  # AI usage and cost dashboard
@@ -51,12 +54,13 @@ PERMISSIONS: dict[Role, frozenset[Perm]] = {
         {
             Perm.INCIDENTS_READ, Perm.INCIDENTS_CREATE, Perm.INCIDENTS_ANALYZE, Perm.INCIDENTS_RESOLVE,
             Perm.CONNECTORS_READ, Perm.CONNECTORS_USE, Perm.CONNECTORS_MANAGE, Perm.SLA_MANAGE,
+            Perm.REMEDIATION_PROPOSE, Perm.REMEDIATION_APPROVE,
         }
     ),
     Role.OPERATOR: frozenset(
         {
             Perm.INCIDENTS_READ, Perm.INCIDENTS_CREATE, Perm.INCIDENTS_ANALYZE, Perm.INCIDENTS_RESOLVE,
-            Perm.CONNECTORS_READ, Perm.CONNECTORS_USE,
+            Perm.CONNECTORS_READ, Perm.CONNECTORS_USE, Perm.REMEDIATION_PROPOSE,
         }
     ),
     Role.AUDITOR: frozenset(

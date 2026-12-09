@@ -187,6 +187,7 @@ def import_jobs(connector_id: uuid.UUID, body: ImportIn, background: BackgroundT
                         "failed_at_utc": entry.end_time_utc or "",
                         "iics_activity_error": entry.error_msg or "",
                         "iics_task_type": entry.task_type or "",
+                        "iics_task_id": entry.object_id or "",
                     },
                     connector_id=c.id,
                     external_ref=log_id,

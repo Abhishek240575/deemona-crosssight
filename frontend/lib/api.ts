@@ -516,6 +516,52 @@ export type SlaSummary = {
   definitions: Record<string, string>;
 };
 
+export type RemediationType = "notify_support" | "create_ticket" | "escalate" | "verify_configuration" | "retry_job";
+
+export type RemediationAction = {
+  id: string;
+  incident_id: string;
+  incident_title: string | null;
+  action_type: RemediationType;
+  label: string;
+  params: Record<string, unknown>;
+  reason: string;
+  source: string;
+  status: "proposed" | "approved" | "rejected" | "cancelled" | "executing" | "executed" | "failed" | "verified" | "verification_failed";
+  requested_by: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  attempts: number;
+  executed_at: string | null;
+  result: Record<string, unknown>;
+  error: string | null;
+  verified_at: string | null;
+  verification: Record<string, unknown>;
+  ticket: string | null;
+  created_at: string;
+  requires_second_person: boolean;
+  events: { kind: string; actor: string | null; details: Record<string, unknown>; at: string }[];
+};
+
+export type RemediationRecommendation = {
+  action_type: RemediationType;
+  label: string;
+  params: Record<string, unknown>;
+  reason: string;
+  recommended: boolean;
+  available: boolean;
+  unavailable_reason: string | null;
+  already_active: boolean;
+};
+
+export type RemediationSettings = {
+  webhook_format: "slack" | "teams" | "generic";
+  support_webhook_set: boolean;
+  escalation_webhook_set: boolean;
+  ticket_webhook_set: boolean;
+};
+
 export const api = {
   listIncidents: (params: Record<string, string>) =>
     request<{ items: IncidentSummary[]; total: number }>(`/api/incidents?${new URLSearchParams(params)}`),
@@ -590,6 +636,18 @@ export const api = {
   incidentSla: (id: string) => request<IncidentSla>(`/api/sla/incidents/${id}`),
   setIncidentTimeline: (id: string, body: { failed_at?: string | null; recovered_at?: string | null }) =>
     request<IncidentSla>(`/api/sla/incidents/${id}/timeline`, json(body, "PUT")),
+  remediationActions: (params: Record<string, string>) =>
+    request<{ items: RemediationAction[]; counts: Record<string, number> }>(`/api/remediation/actions?${new URLSearchParams(params)}`),
+  remediationRecommendations: (incidentId: string) =>
+    request<{ items: RemediationRecommendation[]; note: string }>(`/api/remediation/incidents/${incidentId}/recommendations`),
+  proposeRemediation: (body: { incident_id: string; action_type: RemediationType; params: Record<string, unknown>; reason: string; source: string }) =>
+    request<RemediationAction>(`/api/remediation/actions`, json(body)),
+  remediationStep: (id: string, step: "approve" | "reject" | "cancel" | "rerun" | "verify", body: Record<string, unknown> = {}) =>
+    request<RemediationAction>(`/api/remediation/actions/${id}/${step}`, json(body)),
+  remediationSettings: () => request<RemediationSettings>(`/api/remediation/settings`),
+  saveRemediationSettings: (body: Record<string, unknown>) => request<RemediationSettings>(`/api/remediation/settings`, json(body, "PUT")),
+  testRemediationWebhook: (channel: string) =>
+    request<{ ok: boolean; error: string | null }>(`/api/remediation/settings/test?channel=${channel}`, { method: "POST" }),
   explainImpact: (id: string) => request<IncidentSla>(`/api/sla/incidents/${id}/explain`, { method: "POST" }),
 };
 
