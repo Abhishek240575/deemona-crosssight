@@ -4,8 +4,56 @@ import { useEffect, useState } from "react";
 import { DailyBars } from "@/components/Charts";
 import { int, PeriodPicker, usd } from "@/components/Period";
 import { useSession } from "@/components/Session";
-import { AIUsage, api } from "@/lib/api";
+import { AIUsage, api, AssistantUsage } from "@/lib/api";
 import { can } from "@/lib/auth";
+
+const PURPOSE_LABEL: Record<string, string> = {
+  incident_analysis: "Incident root-cause analysis",
+  impact_explanation: "SLA impact explanations",
+  assistant: "AI Assistant",
+};
+
+type LimitRow = AssistantUsage & { tenant_id: string; tenant_name: string };
+
+/** Super Administrator: the AI Assistant's monthly token allowance per tenant. */
+function AssistantLimits() {
+  const [rows, setRows] = useState<LimitRow[] | null>(null);
+  const [def, setDef] = useState(0);
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => api.assistantLimits().then((r) => { setRows(r.tenants); setDef(r.default_monthly_tokens); }).catch((e) => setErr((e as Error).message));
+  useEffect(() => { load(); }, []);
+  const save = async (id: string, value: number | null) => {
+    setErr(null);
+    try { await api.setAssistantLimit(id, value); setEdit((e) => ({ ...e, [id]: "" })); load(); } catch (e) { setErr((e as Error).message); }
+  };
+  if (!rows) return err ? <div className="banner err">{err}</div> : null;
+  return (
+    <div className="panel">
+      <h2>AI Assistant allowance per tenant</h2>
+      <p className="muted">Tokens per calendar month (UTC). When a tenant reaches its allowance, the assistant stops answering until next month or until the limit is raised. Platform default: {int(def)} tokens. Set 0 to turn the assistant off for a tenant.</p>
+      {err && <div className="banner err">{err}</div>}
+      <table>
+        <thead><tr><th>Tenant</th><th>Used this month</th><th>Limit</th><th>Change</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.tenant_id}>
+              <td>{r.tenant_name}</td>
+              <td>{int(r.tokens_used)}{r.exhausted && <span className="badge" style={{ marginLeft: 6 }}>used up</span>}</td>
+              <td>{int(r.monthly_token_limit)} <span className="note">{r.limit_source === "default" ? "default" : "custom"}</span></td>
+              <td className="row">
+                <input type="number" min={0} style={{ width: 120 }} value={edit[r.tenant_id] ?? ""} placeholder="tokens"
+                  onChange={(e) => setEdit((x) => ({ ...x, [r.tenant_id]: e.target.value }))} />
+                <button className="secondary" disabled={!edit[r.tenant_id]} onClick={() => save(r.tenant_id, Number(edit[r.tenant_id]))}>Set</button>
+                {r.limit_source === "tenant" && <button className="secondary" onClick={() => save(r.tenant_id, null)}>Use default</button>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 export default function AIUsagePage() {
   const { me } = useSession();
@@ -74,6 +122,21 @@ export default function AIUsagePage() {
             />
           </div>
 
+          <div className="panel">
+            <h2>By feature</h2>
+            {data.by_purpose.length === 0 ? <p className="muted">No Claude calls in this period.</p> : (
+              <table>
+                <thead><tr><th>Feature</th><th>Calls</th><th>Input</th><th>Output</th><th>Est. cost</th></tr></thead>
+                <tbody>
+                  {data.by_purpose.map((p) => (
+                    <tr key={p.purpose}><td>{PURPOSE_LABEL[p.purpose] ?? p.purpose}</td><td>{int(p.calls)}</td><td>{int(p.input_tokens)}</td><td>{int(p.output_tokens)}</td>
+                      <td>{p.unpriced_calls ? "no price" : usd(p.estimated_cost_usd, 3)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
           <div className="grid-2">
             <div className="panel">
               <h2>By model</h2>
@@ -104,6 +167,8 @@ export default function AIUsagePage() {
               {data.scope === "tenant" && can(me, "tenants:manage") && <p className="note">Tick “All tenants” to compare tenants.</p>}
             </div>
           </div>
+
+          {can(me, "tenants:manage") && <AssistantLimits />}
 
           <div className="panel">
             <h2>How the estimate is calculated</h2>

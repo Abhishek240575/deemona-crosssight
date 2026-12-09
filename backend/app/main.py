@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import admin, audit_logs, auth, connectors, dashboard, incidents, insights, remediation, reports, sla, sso
+from .api import admin, assistant, audit_logs, auth, connectors, dashboard, incidents, insights, remediation, reports, sla, sso
 from .config import get_settings
 from .db import init_db
 
@@ -34,6 +34,7 @@ app.include_router(reports.router)
 app.include_router(insights.router)
 app.include_router(sla.router)
 app.include_router(remediation.router)
+app.include_router(assistant.router)
 app.include_router(incidents.router)
 app.include_router(connectors.router)
 

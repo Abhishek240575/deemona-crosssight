@@ -31,6 +31,11 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000"
 
+    # AI Assistant: default monthly token budget per tenant (input + output tokens), overridable
+    # per tenant by a Super Administrator. 0 turns the assistant off for tenants without their own limit.
+    assistant_monthly_tokens: int = 500_000
+    assistant_max_records: int = 15
+
     # JSON price overrides for the AI cost estimate, see app/services/pricing.py.
     ai_prices: str = ""
 

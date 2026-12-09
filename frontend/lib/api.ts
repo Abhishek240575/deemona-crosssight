@@ -227,8 +227,30 @@ export type AIUsage = {
   };
   by_model: (UsageAgg & { model: string })[];
   by_tenant: (UsageAgg & { tenant_id: string; tenant_name: string })[];
+  by_purpose: (UsageAgg & { purpose: string })[];
   daily: (UsageAgg & { day: string })[];
   pricing: { checked: string; currency: string; unit: string; models: Record<string, { input: number; output: number }>; note: string };
+};
+
+export type AssistantCitation = { ref: string; incident_id: string | null; title: string; claim: string };
+export type AssistantMessage = {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  citations: AssistantCitation[];
+  warnings: string[];
+  insufficient_evidence: boolean;
+  records_considered: number | null;
+  created_at: string;
+};
+export type AssistantConversation = { id: string; title: string; created_at: string; updated_at: string };
+export type AssistantUsage = {
+  month_start: string;
+  tokens_used: number;
+  monthly_token_limit: number;
+  limit_source: "tenant" | "default";
+  remaining: number;
+  exhausted: boolean;
 };
 
 export type ReportType = { key: string; title: string; description: string; period: "incident" | "day" | "week" | "month" | "range"; limitations: string };
@@ -648,6 +670,18 @@ export const api = {
   saveRemediationSettings: (body: Record<string, unknown>) => request<RemediationSettings>(`/api/remediation/settings`, json(body, "PUT")),
   testRemediationWebhook: (channel: string) =>
     request<{ ok: boolean; error: string | null }>(`/api/remediation/settings/test?channel=${channel}`, { method: "POST" }),
+  assistantUsage: () => request<AssistantUsage>(`/api/assistant/usage`),
+  assistantConversations: () => request<AssistantConversation[]>(`/api/assistant/conversations`),
+  assistantConversation: (id: string) =>
+    request<AssistantConversation & { messages: AssistantMessage[] }>(`/api/assistant/conversations/${id}`),
+  deleteAssistantConversation: (id: string) => request<void>(`/api/assistant/conversations/${id}`, { method: "DELETE" }),
+  askAssistant: (question: string, conversationId: string | null) =>
+    request<{ conversation: AssistantConversation; message: AssistantMessage; usage: AssistantUsage }>(
+      `/api/assistant/ask`, json({ question, conversation_id: conversationId })),
+  assistantLimits: () =>
+    request<{ default_monthly_tokens: number; tenants: (AssistantUsage & { tenant_id: string; tenant_name: string })[] }>(`/api/assistant/limits`),
+  setAssistantLimit: (tenantId: string, limit: number | null) =>
+    request<AssistantUsage>(`/api/assistant/limits/${tenantId}`, json({ monthly_token_limit: limit }, "PUT")),
   explainImpact: (id: string) => request<IncidentSla>(`/api/sla/incidents/${id}/explain`, { method: "POST" }),
 };
 

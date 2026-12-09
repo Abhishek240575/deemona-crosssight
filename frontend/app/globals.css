@@ -147,3 +147,31 @@ header.top .badge { background: #1f2937; color: #e5e7eb; border-color: #374151; 
 .rm-rejected, .rm-cancelled { background: #f3f4f6; color: var(--muted); }
 .timeline { list-style: none; padding: 0; margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .timeline li { padding: 2px 0; }
+
+/* AI Assistant */
+.as-layout { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
+.as-side button:first-child { width: 100%; margin-bottom: 8px; }
+.as-convs { list-style: none; padding: 0; margin: 0 0 8px; }
+.as-convs li { display: flex; align-items: center; gap: 4px; border-radius: 6px; padding: 4px 6px; }
+.as-convs li.active { background: #eef2ff; }
+button.as-link { background: none; border: none; padding: 0; color: var(--text); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+button.as-link:hover { text-decoration: underline; }
+button.as-del { flex: 0; color: var(--muted); }
+.as-main { display: flex; flex-direction: column; gap: 12px; min-height: 420px; }
+.as-msg { padding: 10px 12px; border-radius: 8px; max-width: 85%; }
+.as-user { align-self: flex-end; background: #eef2ff; white-space: pre-wrap; }
+.as-bot { align-self: flex-start; background: #f9fafb; border: 1px solid var(--border); }
+.as-text { white-space: pre-wrap; line-height: 1.5; }
+.as-text .chip { text-decoration: none; }
+.as-cites { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
+.as-cites ul { margin: 4px 0 0; padding-left: 0; list-style: none; }
+.as-cites li { margin: 2px 0; }
+.as-warn { color: #92400e; }
+.as-empty { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.as-ask { display: flex; gap: 8px; margin-top: auto; }
+.as-ask textarea { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; resize: vertical; }
+.as-usage { margin-top: 12px; }
+.as-bar { height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+.as-bar > div { height: 100%; background: var(--accent); }
+.as-bar > div.full { background: var(--critical); }
+@media (max-width: 800px) { .as-layout { grid-template-columns: 1fr; } }

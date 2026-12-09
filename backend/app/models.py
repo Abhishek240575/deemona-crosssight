@@ -369,3 +369,46 @@ class RemediationEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     action: Mapped[RemediationAction] = relationship(back_populates="events")
+
+
+class AssistantLimit(Base):
+    """Per-tenant monthly token budget for the AI Assistant, set by a Super Administrator. Tenants
+    without a row use CROSSSIGHT_ASSISTANT_MONTHLY_TOKENS."""
+
+    __tablename__ = "assistant_limits"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    monthly_token_limit: Mapped[int] = mapped_column(BigInteger)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class AssistantConversation(Base):
+    """A user's conversation with the AI Assistant. Visible only to that user."""
+
+    __tablename__ = "assistant_conversations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    messages: Mapped[list[AssistantMessage]] = relationship(
+        back_populates="conversation", cascade="all, delete-orphan", order_by="AssistantMessage.id"
+    )
+
+
+class AssistantMessage(Base):
+    __tablename__ = "assistant_messages"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("assistant_conversations.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10))  # user | assistant
+    content: Mapped[str] = mapped_column(Text)
+    # [{"ref": "I1", "incident_id": "...", "title": "...", "claim": "..."}]
+    citations: Mapped[list] = mapped_column(JsonType, default=list)
+    details: Mapped[dict] = mapped_column(JsonType, default=dict)  # model, tokens, warnings, records considered
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    conversation: Mapped[AssistantConversation] = relationship(back_populates="messages")
