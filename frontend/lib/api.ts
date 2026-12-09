@@ -1,4 +1,6 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const RAW_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// A bare hostname (as Render provides) is treated as https.
+export const API_URL = (RAW_API_URL.includes("://") ? RAW_API_URL : `https://${RAW_API_URL}`).replace(/\/$/, "");
 
 export type EvidenceEvent = {
   evidence_id: string;

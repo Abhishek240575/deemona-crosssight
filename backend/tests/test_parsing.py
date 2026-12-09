@@ -123,3 +123,12 @@ def test_unrecognised_text_falls_back_to_plain_lines():
     assert parsed.format == "plain_text"
     assert [e.severity for e in parsed.events] == [Severity.ERROR, Severity.ERROR, Severity.INFO]
     assert parsed.events[1].line_start == 2
+
+
+def test_settings_normalise_hosting_urls(monkeypatch):
+    from app.config import Settings
+
+    s = Settings(database_url="postgresql://u:p@h:5432/db", cors_origins="crosssight-web.onrender.com, http://localhost:3000")
+    assert s.database_url == "postgresql+psycopg://u:p@h:5432/db"
+    assert s.cors_origins == "https://crosssight-web.onrender.com,http://localhost:3000"
+    assert Settings(database_url="postgres://u@h/db").database_url == "postgresql+psycopg://u@h/db"

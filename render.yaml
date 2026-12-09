@@ -1,0 +1,56 @@
+# Render Blueprint for CrossSight: PostgreSQL, the FastAPI API and the Next.js UI.
+# Deploy: Render Dashboard > New > Blueprint > pick this repository. See docs/deploy-render.md.
+# Secrets are never stored here: Render asks for every `sync: false` value when you create the Blueprint.
+
+databases:
+  - name: crosssight-db
+    plan: 0.1c-256mb          # ~$6/month; use `free` only to try it out (free databases are time-limited)
+    postgresMajorVersion: "16"
+    databaseName: crosssight
+    user: crosssight
+
+services:
+  - type: web
+    name: crosssight-api
+    runtime: python
+    rootDir: backend
+    plan: 0.5c-512mb          # ~$7/month. A free instance sleeps when idle and can drop analyses in progress.
+    buildCommand: pip install .
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: CROSSSIGHT_DATABASE_URL
+        fromDatabase:
+          name: crosssight-db
+          property: connectionString
+      - key: CROSSSIGHT_CORS_ORIGINS
+        fromService:
+          type: web
+          name: crosssight-web
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+      - key: CROSSSIGHT_CLAUDE_MODEL
+        value: claude-opus-5-5
+      - key: CROSSSIGHT_CLAUDE_EFFORT
+        value: high
+      - key: ANTHROPIC_API_KEY
+        sync: false             # paste your key when Render asks
+      # Add one variable per IICS connector password later, e.g. IICS_PROD_PASSWORD,
+      # in the Dashboard (crosssight-api > Environment).
+
+  - type: web
+    name: crosssight-web
+    runtime: node
+    rootDir: frontend
+    plan: 0.5c-512mb          # ~$7/month; `free` works too but sleeps when idle (slow first load)
+    buildCommand: npm ci && npm run build && cp -r .next/static .next/standalone/.next/static
+    startCommand: node .next/standalone/server.js
+    envVars:
+      - key: NEXT_PUBLIC_API_URL  # read at build time; a bare hostname is treated as https
+        fromService:
+          type: web
+          name: crosssight-api
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+      - key: HOSTNAME
+        value: 0.0.0.0
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"

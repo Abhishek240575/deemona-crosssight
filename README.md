@@ -75,6 +75,11 @@ docker compose up --build
 
 UI on http://localhost:3000, API on http://localhost:8000 (OpenAPI docs at `/docs`).
 
+### On Render
+
+`render.yaml` deploys the database, API and UI as a Render Blueprint (about $20/month plus Claude usage).
+Step-by-step guide: [docs/deploy-render.md](docs/deploy-render.md).
+
 ### Locally
 
 ```bash
