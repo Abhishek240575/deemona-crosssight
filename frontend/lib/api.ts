@@ -239,6 +239,77 @@ export type ReportDoc = {
   }[];
 };
 
+export type InvestigationRow = {
+  id: string;
+  incident_id: string;
+  incident_title: string;
+  platform: string;
+  status: "succeeded" | "failed";
+  model: string;
+  created_at: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  error: string | null;
+  severity: string | null;
+  category: string | null;
+  summary: string | null;
+  evidence_status: EvidenceStatus | null;
+  root_cause: string | null;
+  alternatives: number;
+  needs_review: boolean;
+  runs_for_incident: number;
+  run_number: number;
+};
+
+export type InvestigationList = {
+  items: InvestigationRow[];
+  total: number;
+  summary: { total: number; succeeded: number; failed: number; confirmed: number; needs_review: number; incidents: number };
+};
+
+export type PipelineRow = {
+  name: string;
+  platform: string;
+  incidents: number;
+  open: number;
+  critical_high: number;
+  distinct_failures: number;
+  first_seen: string;
+  last_seen: string;
+  top_category: string | null;
+  top_error_code: string | null;
+  folders: string[] | null;
+};
+
+export type PipelineDetail = {
+  name: string;
+  platform: string;
+  incidents: {
+    id: string; title: string; status: string; severity: string | null; category: string | null;
+    primary_error_code: string | null; fingerprint: string | null; created_at: string; resolved_at: string | null;
+    session: string | null; mapping: string | null;
+  }[];
+  failures: { fingerprint: string; code: string | null; n: number; last_seen: string; title: string; fix: string | null }[];
+  categories: Count[];
+};
+
+export type Intelligence = {
+  window: { days: number; since: string; half: string };
+  known_fixes_for_open_incidents: {
+    id: string; title: string; created_at: string; primary_error_code: string | null; severity: string | null;
+    fixed_incident_id: string; fixed_title: string; fixed_at: string | null; fix: string;
+  }[];
+  repeating_failures: {
+    fingerprint: string; n: number; first_seen: string; last_seen: string; recent: number; earlier: number; open: number;
+    pipelines: number; title: string; latest_incident_id: string; code: string | null; has_fix: boolean;
+    recurred_after_fix: boolean | null;
+  }[];
+  category_trends: { category: string; earlier: number; recent: number }[];
+  error_codes: { code: string; platform: string; n: number; recent: number; earlier: number; pipelines: number }[];
+  open_with_weak_evidence: { id: string; title: string; created_at: string; evidence_status: EvidenceStatus; missing: string[] | null }[];
+  notes: string[];
+};
+
 export type AuthConfig = { local_login: boolean; sso_enabled: boolean; sso_label: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -366,6 +437,15 @@ export const api = {
     download(`/api/reports/${key}?${new URLSearchParams({ ...params, format })}`, `crosssight-${key}.${format}`),
   listAudit: (params: Record<string, string>) =>
     request<{ items: AuditEntry[]; total: number }>(`/api/audit-logs?${new URLSearchParams(params)}`),
+  investigations: (params: Record<string, string>) =>
+    request<InvestigationList>(`/api/investigations?${new URLSearchParams(params)}`),
+  pipelines: (days: number, q: string) =>
+    request<{ items: PipelineRow[]; incidents_without_pipeline_name: number; note: string }>(
+      `/api/pipelines?${new URLSearchParams({ days: String(days), ...(q ? { q } : {}) })}`,
+    ),
+  pipelineDetail: (name: string, platform: string, days: number) =>
+    request<PipelineDetail>(`/api/pipelines/detail?${new URLSearchParams({ name, platform, days: String(days) })}`),
+  intelligence: (days: number) => request<Intelligence>(`/api/intelligence?days=${days}`),
 };
 
 export const label = (s: string | null | undefined) => (s ? s.replaceAll("_", " ") : "");

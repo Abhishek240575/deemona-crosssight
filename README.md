@@ -31,6 +31,11 @@ for now.
    information and whether a human must review. CrossSight then checks every cited evidence id
    against the parsed log, removes any that do not exist, and forces human review if it had to.
 6. **Resolve.** Engineers record the real cause and fix; those notes feed the next similar incident.
+7. **Learn across incidents.** Investigations lists every Claude run; Pipelines groups incidents by
+   the workflow, session or IICS task they name; Incident Intelligence shows open incidents with a
+   previously recorded fix, repeating failures (and whether they came back after a fix), category and
+   error-code trends, and open incidents whose log does not prove the cause. CrossSight only sees
+   failed runs, so pipeline success rates are not shown.
 
 ## Platform support and its limits
 
@@ -49,7 +54,9 @@ example `IICS_PROD_PASSWORD`). The password is never returned by the API.
 
 ```
 frontend/   Next.js app: 12-section shell, Overview KPIs, incidents, log upload, investigation view,
-            integrations (IICS connectors), administration, AI usage and cost, audit log
+            investigations list, pipelines, incident intelligence, reports, integrations (IICS connectors),
+            administration, AI usage and cost, audit log. SLA & Business Impact, Remediation and
+            AI Assistant are marked "later" and show what they will do; they are not built yet.
 backend/    FastAPI + SQLAlchemy + PostgreSQL
   app/parsing/     parser.py (layouts, facts, external codes), triage.py (primary error, category, fingerprint, evidence)
   app/analysis/    schema.py (the analysis contract), prompt.py, analyzer.py (Claude call + citation checks)
@@ -59,9 +66,8 @@ backend/    FastAPI + SQLAlchemy + PostgreSQL
 ```
 
 Analysis runs as a background task after ingestion; the UI polls until it finishes. Each run is
-stored in `analyses`, so re-running keeps history. Tables are created at start-up
-(`CREATE EXTENSION pg_trgm` plus `create_all`); move to Alembic migrations before the first
-production schema change.
+stored in `analyses`, so re-running keeps history. The schema is managed by Alembic migrations
+(`backend/app/migrations/`), applied automatically at start-up.
 
 Model: `claude-opus-5-5` with structured outputs, effort `high`, and the API's server-side refusal
 fallback enabled. Change with `CROSSSIGHT_CLAUDE_MODEL` / `CROSSSIGHT_CLAUDE_EFFORT`.

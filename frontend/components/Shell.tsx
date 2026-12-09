@@ -12,10 +12,10 @@ type Status = "live" | "next" | "later";
 export const SECTIONS: { href: string; label: string; status: Status; perm?: string }[] = [
   { href: "/", label: "Overview", status: "live" },
   { href: "/incidents", label: "Incidents", status: "live" },
-  { href: "/investigations", label: "Investigations", status: "next" },
-  { href: "/pipelines", label: "Pipelines", status: "next" },
+  { href: "/investigations", label: "Investigations", status: "live" },
+  { href: "/pipelines", label: "Pipelines", status: "live" },
   { href: "/integrations", label: "Integrations", status: "live" },
-  { href: "/intelligence", label: "Incident Intelligence", status: "next" },
+  { href: "/intelligence", label: "Incident Intelligence", status: "live" },
   { href: "/sla", label: "SLA & Business Impact", status: "later" },
   { href: "/remediation", label: "Remediation", status: "later" },
   { href: "/reports", label: "Reports", status: "live" },
