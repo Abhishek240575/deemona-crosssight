@@ -1,0 +1,556 @@
+"""The eight report types. Every figure comes from the tenant's rows at generation time.
+Where the data model cannot support a figure, the report says so instead of estimating it."""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from ..models import Analysis, Incident
+from ..services.pricing import estimate_usd, price_table
+from .model import Report, Section, Table
+
+
+class ReportError(ValueError):
+    pass
+
+
+@dataclass
+class Params:
+    tenant_id: uuid.UUID
+    tenant_name: str
+    user_email: str
+    tz: str
+    start: date  # inclusive, local date
+    end: date  # inclusive, local date
+    include_cost: bool
+    incident_id: uuid.UUID | None = None
+
+    @property
+    def zone(self) -> ZoneInfo:
+        return ZoneInfo(self.tz)
+
+    @property
+    def since(self) -> datetime:
+        return datetime.combine(self.start, time(), tzinfo=self.zone).astimezone(timezone.utc)
+
+    @property
+    def until(self) -> datetime:
+        return datetime.combine(self.end + timedelta(days=1), time(), tzinfo=self.zone).astimezone(timezone.utc)
+
+    @property
+    def period(self) -> str:
+        if self.start == self.end:
+            return f"{self.start.isoformat()} ({self.tz})"
+        return f"{self.start.isoformat()} to {self.end.isoformat()} ({self.tz})"
+
+    def sql(self, **extra: Any) -> dict[str, Any]:
+        return {"t": self.tenant_id, "since": self.since, "until": self.until, "tz": self.tz, **extra}
+
+    def local(self, dt: datetime | None) -> str:
+        return dt.astimezone(self.zone).strftime("%Y-%m-%d %H:%M") if dt else ""
+
+
+# --- helpers ------------------------------------------------------------------------------------
+
+def _rows(db: Session, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+    return [dict(r._mapping) for r in db.execute(text(sql), params)]
+
+
+def _one(db: Session, sql: str, params: dict[str, Any]) -> dict[str, Any]:
+    return dict(db.execute(text(sql), params).one()._mapping)
+
+
+def _hours(h: float | None) -> str:
+    if h is None:
+        return "n/a"
+    if h < 1:
+        return f"{round(h * 60)} min"
+    if h < 48:
+        return f"{h:.1f} h"
+    return f"{h / 24:.1f} days"
+
+
+def _pct(a: int, b: int) -> str:
+    return f"{round(100 * a / b)}%" if b else "n/a"
+
+
+def _label(s: str | None) -> str:
+    return (s or "").replace("_", " ")
+
+
+IN_WINDOW = "tenant_id = :t AND created_at >= :since AND created_at < :until"
+
+
+def _totals(db: Session, p: Params) -> dict[str, Any]:
+    return _one(
+        db,
+        f"""
+        SELECT count(*) FILTER (WHERE {IN_WINDOW}) AS created,
+               count(*) FILTER (WHERE tenant_id = :t AND resolved_at >= :since AND resolved_at < :until) AS resolved,
+               count(*) FILTER (WHERE tenant_id = :t AND created_at < :until
+                                  AND (resolved_at IS NULL OR resolved_at >= :until)) AS open_at_end,
+               count(*) FILTER (WHERE {IN_WINDOW} AND severity IN ('critical', 'high')) AS critical_high
+        FROM incidents
+        """,
+        p.sql(),
+    )
+
+
+def _breakdown(db: Session, p: Params, expr: str) -> list[list[Any]]:
+    rows = _rows(db, f"SELECT {expr} AS k, count(*) AS n FROM incidents WHERE {IN_WINDOW} GROUP BY 1 ORDER BY 2 DESC, 1", p.sql())
+    return [[_label(r["k"]), r["n"]] for r in rows]
+
+
+def _resolution(db: Session, p: Params) -> dict[str, Any]:
+    return _one(
+        db,
+        """
+        SELECT count(*) AS n,
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM resolved_at - created_at)) / 3600 AS median,
+               percentile_cont(0.9) WITHIN GROUP (ORDER BY extract(epoch FROM resolved_at - created_at)) / 3600 AS p90
+        FROM incidents WHERE tenant_id = :t AND resolved_at >= :since AND resolved_at < :until AND resolved_at >= created_at
+        """,
+        p.sql(),
+    )
+
+
+def _incident_list(db: Session, p: Params, where: str = IN_WINDOW, limit: int = 200) -> Table:
+    rows = _rows(
+        db,
+        f"""
+        SELECT created_at, title, platform, COALESCE(category, preliminary_category) AS category, severity, status,
+               primary_error_code, resolved_at
+        FROM incidents WHERE {where} ORDER BY created_at LIMIT :limit
+        """,
+        p.sql(limit=limit),
+    )
+    return Table(
+        title="Incidents",
+        columns=["Logged", "Incident", "Platform", "Category", "Severity", "Status", "Error code", "Resolved"],
+        rows=[[p.local(r["created_at"]), r["title"], r["platform"], _label(r["category"]), r["severity"] or "not analysed",
+               _label(r["status"]), r["primary_error_code"] or "", p.local(r["resolved_at"])] for r in rows],
+    )
+
+
+def _repeating(db: Session, p: Params, limit: int = 20) -> list[dict[str, Any]]:
+    return _rows(
+        db,
+        f"""
+        SELECT fingerprint, count(*) AS n, min(created_at) AS first_seen, max(created_at) AS last_seen,
+               (array_agg(title ORDER BY created_at DESC))[1] AS title,
+               (array_agg(primary_error_code ORDER BY created_at DESC))[1] AS code,
+               (array_agg(resolution_notes ORDER BY resolved_at DESC NULLS LAST))[1] AS fix,
+               count(*) FILTER (WHERE status <> 'resolved') AS open
+        FROM incidents WHERE {IN_WINDOW} AND fingerprint IS NOT NULL
+        GROUP BY fingerprint HAVING count(*) > 1 ORDER BY count(*) DESC, max(created_at) DESC LIMIT :limit
+        """,
+        p.sql(limit=limit),
+    )
+
+
+def _cost_section(db: Session, p: Params) -> Section:
+    rows = _rows(
+        db,
+        """
+        SELECT model, count(*) AS calls, COALESCE(sum(input_tokens), 0) AS tin, COALESCE(sum(output_tokens), 0) AS tout,
+               count(*) FILTER (WHERE input_tokens IS NULL) AS no_usage
+        FROM ai_usage_events WHERE tenant_id = :t AND created_at >= :since AND created_at < :until
+        GROUP BY model ORDER BY 2 DESC
+        """,
+        p.sql(),
+    )
+    table = price_table()
+    total = 0.0
+    out = []
+    for r in rows:
+        c = estimate_usd(r["model"], r["tin"], r["tout"], table)
+        total += c or 0
+        out.append([r["model"], r["calls"], r["tin"], r["tout"], f"${c:.3f}" if c is not None else "no price"])
+    return Section(
+        heading="AI usage",
+        figures=[("Claude calls", str(sum(r["calls"] for r in rows))), ("Estimated cost (USD)", f"${total:.2f}")],
+        tables=[Table(columns=["Model", "Calls", "Input tokens", "Output tokens", "Est. cost"], rows=out,
+                      empty="No Claude calls in this period.")],
+        paragraphs=["Estimated from recorded tokens at Anthropic list prices; excludes caching, batch discounts and taxes."],
+    )
+
+
+def _report(p: Params, type_: str, title: str, subtitle: str, sections: list[Section], notes: list[str] | None = None,
+            stem: str | None = None) -> Report:
+    return Report(
+        type=type_, title=title, subtitle=subtitle, tenant=p.tenant_name, generated_at=datetime.now(timezone.utc),
+        generated_by=p.user_email, period=p.period, sections=sections, data_notes=notes or [],
+        filename_stem=stem or f"crosssight-{type_.replace('_', '-')}-{p.start.isoformat()}"
+                              + ("" if p.start == p.end else f"-to-{p.end.isoformat()}"),
+    )
+
+
+RESOLUTION_NOTE = ("Resolution time is measured from when an incident was logged in CrossSight to when it was marked "
+                   "resolved. It is not time-to-recovery: CrossSight does not record when the job failed or when its "
+                   "data was recovered.")
+
+
+# --- 1. Individual investigation ---------------------------------------------------------------
+
+def investigation(db: Session, p: Params) -> Report:
+    inc = db.get(Incident, p.incident_id) if p.incident_id else None
+    if inc is None or inc.tenant_id != p.tenant_id:
+        raise ReportError("Incident not found.")
+    latest = db.query(Analysis).filter(Analysis.incident_id == inc.id).order_by(Analysis.created_at.desc()).first()
+    r = (latest.result if latest and latest.status == "succeeded" else None) or {}
+
+    facts = [("Platform", inc.platform), ("Source", _label(inc.source)), ("Status", _label(inc.status)),
+             ("Workflow", inc.workflow or ""), ("Session / task", inc.session or ""), ("Mapping", inc.mapping or ""),
+             ("Folder", inc.folder or ""), ("Run id", inc.run_id or ""), ("Occurred", inc.occurred_at or ""),
+             ("Logged", p.local(inc.created_at)), ("Log file", inc.log_filename or ""), ("Log lines", str(inc.total_lines))]
+    sections = [
+        Section(heading="Incident", figures=[f for f in facts if f[1]]),
+        Section(
+            heading="Primary error (from the log)",
+            paragraphs=[f"{inc.primary_error_code or ''} {inc.primary_error_message or 'No error line was found in the log.'}".strip()],
+            figures=[("Evidence line", inc.primary_evidence_id or "none")],
+        ),
+        Section(
+            heading="Evidence timeline",
+            tables=[Table(columns=["Evidence", "Lines", "Time", "Severity", "Code", "Message"],
+                          rows=[[e.evidence_id, f"{e.line_start}-{e.line_end}" if e.line_end != e.line_start else str(e.line_start),
+                                 e.timestamp or "", e.severity, e.code or "", e.message] for e in inc.events],
+                          empty="No evidence lines were selected.")],
+        ),
+    ]
+    if r:
+        rc = r.get("root_cause", {})
+        sections += [
+            Section(
+                heading="Root cause",
+                figures=[("Evidence status", _label(rc.get("evidence_status"))), ("Severity", r.get("severity", "")),
+                         ("Category", _label(r.get("category"))), ("Model", latest.model),
+                         ("Analysed", p.local(latest.created_at))],
+                paragraphs=[r.get("summary", ""), rc.get("statement", "")],
+                tables=[Table(title="Reasoning", columns=["Basis", "Statement", "Evidence"],
+                              rows=[[_label(x.get("basis")), x.get("statement", ""), ", ".join(x.get("evidence_ids", []))]
+                                    for x in rc.get("reasoning", [])])],
+            ),
+            Section(
+                heading="Alternatives considered",
+                tables=[Table(columns=["Alternative", "Evidence strength", "Explanation", "Supporting", "Contradicting"],
+                              rows=[[a.get("title", ""), a.get("evidence_strength", ""), a.get("explanation", ""),
+                                     ", ".join(a.get("supporting_evidence_ids", [])), ", ".join(a.get("contradicting_evidence_ids", []))]
+                                    for a in r.get("alternatives", [])], empty="None.")],
+            ),
+            Section(
+                heading="Verification checks",
+                tables=[Table(columns=["Check", "How", "Expected if confirmed"],
+                              rows=[[v.get("check", ""), v.get("how", ""), v.get("expected_if_confirmed", "")]
+                                    for v in r.get("verification_checks", [])], empty="None.")],
+            ),
+            Section(
+                heading="Recommended remediation",
+                tables=[Table(columns=["Step", "Risk", "Needs approval"],
+                              rows=[[s.get("step", ""), s.get("risk", ""), "yes" if s.get("requires_approval") else "no"]
+                                    for s in r.get("remediation", [])], empty="None.")],
+                paragraphs=[f"Prevention: {x}" for x in r.get("prevention", [])],
+            ),
+        ]
+        if r.get("missing_information"):
+            sections.append(Section(heading="Missing information", paragraphs=list(r["missing_information"])))
+    else:
+        sections.append(Section(heading="Root cause", notice=(
+            "No completed investigation: " + (inc.analysis_error or "the incident has not been analysed yet."))))
+    sections.append(Section(
+        heading="Resolution",
+        paragraphs=[inc.resolution_notes or "Not resolved yet."],
+        figures=[("Resolved", p.local(inc.resolved_at))] if inc.resolved_at else [],
+    ))
+    return _report(p, "investigation", "Investigation report", inc.title, sections,
+                   stem=f"crosssight-investigation-{str(inc.id)[:8]}")
+
+
+# --- 2. Daily summary ---------------------------------------------------------------------------
+
+def daily_summary(db: Session, p: Params) -> Report:
+    t = _totals(db, p)
+    sections = [
+        Section(heading="Summary", figures=[
+            ("New incidents", str(t["created"])), ("Resolved", str(t["resolved"])),
+            ("Open at end of day", str(t["open_at_end"])), ("New critical or high", str(t["critical_high"]))]),
+        Section(heading="By category", tables=[Table(columns=["Category", "Incidents"], rows=_breakdown(db, p, "COALESCE(category, preliminary_category)"))]),
+        Section(heading="By severity", tables=[Table(columns=["Severity", "Incidents"], rows=_breakdown(db, p, "COALESCE(severity, 'not analysed')"))]),
+        Section(heading="Incidents logged", tables=[_incident_list(db, p)]),
+    ]
+    if p.include_cost:
+        sections.append(_cost_section(db, p))
+    return _report(p, "daily_summary", "Daily summary", f"{p.tenant_name} · {p.start.isoformat()}", sections)
+
+
+# --- 3. Weekly operational ----------------------------------------------------------------------
+
+def weekly_operational(db: Session, p: Params) -> Report:
+    t = _totals(db, p)
+    res = _resolution(db, p)
+    # Bucket by local day in Python: PostgreSQL may not know every zone name a browser reports.
+    stamps = _rows(db, """
+        SELECT created_at, resolved_at FROM incidents
+        WHERE tenant_id = :t AND ((created_at >= :since AND created_at < :until)
+                                  OR (resolved_at >= :since AND resolved_at < :until))""", p.sql())
+    days = [p.start + timedelta(days=i) for i in range((p.end - p.start).days + 1)]
+    created = {d: 0 for d in days}
+    resolved = {d: 0 for d in days}
+    for r in stamps:
+        for key, bucket in (("created_at", created), ("resolved_at", resolved)):
+            if r[key] is not None:
+                d = r[key].astimezone(p.zone).date()
+                if d in bucket:
+                    bucket[d] += 1
+    daily = [{"day": d, "created": created[d], "resolved": resolved[d]} for d in days]
+    rep = _repeating(db, p, 10)
+    objects = _rows(
+        db,
+        f"""
+        SELECT COALESCE(NULLIF(workflow, ''), NULLIF(session, '')) AS obj, platform, count(*) AS n,
+               count(*) FILTER (WHERE status <> 'resolved') AS open
+        FROM incidents WHERE {IN_WINDOW} AND COALESCE(NULLIF(workflow, ''), NULLIF(session, '')) IS NOT NULL
+        GROUP BY 1, 2 ORDER BY 3 DESC, 1 LIMIT 10
+        """,
+        p.sql(),
+    )
+    open_crit = _incident_list(db, p, "tenant_id = :t AND status <> 'resolved' AND severity IN ('critical', 'high')")
+    open_crit.title = "Open critical and high incidents (now)"
+    open_crit.empty = "None open."
+    sections = [
+        Section(heading="Summary", figures=[
+            ("New incidents", str(t["created"])), ("Resolved", str(t["resolved"])), ("Open at end of week", str(t["open_at_end"])),
+            ("New critical or high", str(t["critical_high"])),
+            ("Median time to resolve", _hours(res["median"])), ("Resolved incidents measured", str(res["n"]))]),
+        Section(heading="Per day", tables=[Table(columns=["Day", "New", "Resolved"],
+                                                 rows=[[r["day"].isoformat(), r["created"], r["resolved"]] for r in daily])]),
+        Section(heading="Repeating failures", tables=[Table(
+            columns=["Failure (latest)", "Error code", "Times", "Still open", "Known fix"],
+            rows=[[r["title"], r["code"] or "", r["n"], r["open"], "yes" if r["fix"] else "no"] for r in rep],
+            empty="No failure repeated this week.")]),
+        Section(heading="Most affected workflows and tasks", tables=[Table(
+            columns=["Workflow / task", "Platform", "Incidents", "Still open"],
+            rows=[[r["obj"], r["platform"], r["n"], r["open"]] for r in objects])]),
+        Section(heading="Needs attention", tables=[open_crit]),
+    ]
+    if p.include_cost:
+        sections.append(_cost_section(db, p))
+    return _report(p, "weekly_operational", "Weekly operational report", f"{p.tenant_name} · week ending {p.end.isoformat()}",
+                   sections, [RESOLUTION_NOTE])
+
+
+# --- 4. Monthly platform health ------------------------------------------------------------------
+
+def monthly_platform_health(db: Session, p: Params) -> Report:
+    prev_end = p.start - timedelta(days=1)
+    prev = Params(**{**p.__dict__, "start": prev_end.replace(day=1), "end": prev_end})
+    t, tp = _totals(db, p), _totals(db, prev)
+    res = _resolution(db, p)
+
+    def by_platform(q: Params) -> dict[str, dict[str, int]]:
+        rows = _rows(db, f"""
+            SELECT platform, count(*) AS n, count(*) FILTER (WHERE status = 'resolved') AS resolved,
+                   count(*) FILTER (WHERE severity IN ('critical','high')) AS crit
+            FROM incidents WHERE {IN_WINDOW} GROUP BY 1""", q.sql())
+        return {r["platform"]: r for r in rows}
+
+    cur, before = by_platform(p), by_platform(prev)
+    cats_now = dict((k, n) for k, n in _breakdown(db, p, "COALESCE(category, preliminary_category)"))
+    cats_prev = dict((k, n) for k, n in _breakdown(db, prev, "COALESCE(category, preliminary_category)"))
+    an = _one(db, """
+        SELECT count(*) AS total, count(*) FILTER (WHERE status = 'succeeded') AS ok
+        FROM ai_usage_events WHERE tenant_id = :t AND created_at >= :since AND created_at < :until""", p.sql())
+    rep = _repeating(db, p, 1000)
+
+    sections = [
+        Section(heading="Summary", figures=[
+            ("New incidents", f"{t['created']} (previous month {tp['created']})"),
+            ("Resolved", f"{t['resolved']} (previous month {tp['resolved']})"),
+            ("Open at month end", str(t["open_at_end"])),
+            ("Critical or high", f"{t['critical_high']} (previous month {tp['critical_high']})"),
+            ("Median time to resolve", _hours(res["median"])), ("p90 time to resolve", _hours(res["p90"])),
+            ("Investigations succeeded", f"{an['ok']} of {an['total']} ({_pct(an['ok'], an['total'])})"),
+            ("Incidents in repeating failures", str(sum(r["n"] for r in rep)))]),
+        Section(heading="By platform", tables=[Table(
+            columns=["Platform", "Incidents", "Previous month", "Resolved", "Critical or high"],
+            rows=[[k, cur.get(k, {}).get("n", 0), before.get(k, {}).get("n", 0), cur.get(k, {}).get("resolved", 0),
+                   cur.get(k, {}).get("crit", 0)] for k in sorted(set(cur) | set(before))])]),
+        Section(heading="By category", tables=[Table(
+            columns=["Category", "This month", "Previous month", "Change"],
+            rows=[[k, cats_now.get(k, 0), cats_prev.get(k, 0), f"{cats_now.get(k, 0) - cats_prev.get(k, 0):+d}"]
+                  for k in sorted(set(cats_now) | set(cats_prev), key=lambda k: -cats_now.get(k, 0))])]),
+        Section(heading="Platform health measures not available yet", notice=(
+            "Job success rate, run durations and data freshness need successful-run data, which CrossSight does not "
+            "ingest yet. This report covers failures only.")),
+    ]
+    if p.include_cost:
+        sections.append(_cost_section(db, p))
+    return _report(p, "monthly_platform_health", "Monthly platform health report",
+                   f"{p.tenant_name} · {p.start.strftime('%B %Y')}", sections, [RESOLUTION_NOTE],
+                   stem=f"crosssight-monthly-platform-health-{p.start.strftime('%Y-%m')}")
+
+
+# --- 5. Recurring failures ------------------------------------------------------------------------
+
+def recurring_failures(db: Session, p: Params) -> Report:
+    rep = _repeating(db, p, 200)
+    occurrences = _rows(db, f"""
+        SELECT fingerprint, created_at, title, status FROM incidents
+        WHERE {IN_WINDOW} AND fingerprint = ANY(CAST(:fps AS text[])) ORDER BY fingerprint, created_at""",
+        p.sql(fps=[r["fingerprint"] for r in rep]))
+    total = _one(db, f"SELECT count(*) AS n FROM incidents WHERE {IN_WINDOW} AND fingerprint IS NOT NULL", p.sql())["n"]
+    in_rep = sum(r["n"] for r in rep)
+    order = {r["fingerprint"]: i for i, r in enumerate(rep)}
+    sections = [
+        Section(heading="Summary", figures=[
+            ("Distinct repeating failures", str(len(rep))), ("Incidents in repeating failures", str(in_rep)),
+            ("Share of incidents", _pct(in_rep, total)),
+            ("Repeating failures with a recorded fix", str(sum(1 for r in rep if r["fix"])))],
+            paragraphs=["Two incidents are the same failure when they share an error fingerprint: same platform, error "
+                        "code, external codes and normalised error message."]),
+        Section(heading="Repeating failures", tables=[Table(
+            columns=["Failure (latest)", "Error code", "Times", "First seen", "Last seen", "Still open", "Latest recorded fix"],
+            rows=[[r["title"], r["code"] or "", r["n"], p.local(r["first_seen"]), p.local(r["last_seen"]), r["open"], r["fix"] or ""]
+                  for r in rep], empty="No failure happened more than once in this period.")]),
+        Section(heading="Occurrences", tables=[Table(
+            columns=["Failure #", "Logged", "Incident", "Status"],
+            rows=[[order[o["fingerprint"]] + 1, p.local(o["created_at"]), o["title"], _label(o["status"])]
+                  for o in sorted(occurrences, key=lambda o: (order[o["fingerprint"]], o["created_at"]))])]),
+    ]
+    return _report(p, "recurring_failures", "Recurring failure report", p.tenant_name, sections)
+
+
+# --- 6. SLA performance ---------------------------------------------------------------------------
+
+def sla_performance(db: Session, p: Params) -> Report:
+    by_sev = _rows(db, """
+        SELECT COALESCE(severity, 'not analysed') AS sev, count(*) AS n,
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM resolved_at - created_at)) / 3600 AS median,
+               percentile_cont(0.9) WITHIN GROUP (ORDER BY extract(epoch FROM resolved_at - created_at)) / 3600 AS p90,
+               max(extract(epoch FROM resolved_at - created_at)) / 3600 AS worst
+        FROM incidents WHERE tenant_id = :t AND resolved_at >= :since AND resolved_at < :until AND resolved_at >= created_at
+        GROUP BY 1 ORDER BY 2 DESC""", p.sql())
+    open_age = _rows(db, """
+        SELECT title, severity, created_at, extract(epoch FROM now() - created_at) / 3600 AS age
+        FROM incidents WHERE tenant_id = :t AND status <> 'resolved' AND created_at < :until
+        ORDER BY created_at LIMIT 50""", p.sql())
+    sections = [
+        Section(heading="SLA compliance", notice=(
+            "Not measured. No SLA targets are configured in CrossSight yet, and it does not record when a job failed or "
+            "when its data was recovered, so breaches and compliance cannot be calculated. SLA configuration is a later "
+            "phase. The tables below are the closest real measures available and are not SLA figures.")),
+        Section(heading="Time to resolve by severity (logged to resolved)", tables=[Table(
+            columns=["Severity", "Resolved incidents", "Median", "p90", "Longest"],
+            rows=[[r["sev"], r["n"], _hours(r["median"]), _hours(r["p90"]), _hours(r["worst"])] for r in by_sev],
+            empty="No incidents were resolved in this period.")]),
+        Section(heading="Oldest open incidents", tables=[Table(
+            columns=["Logged", "Incident", "Severity", "Open for"],
+            rows=[[p.local(r["created_at"]), r["title"], r["severity"] or "not analysed", _hours(r["age"])] for r in open_age],
+            empty="No open incidents.")]),
+    ]
+    return _report(p, "sla_performance", "SLA performance report", p.tenant_name, sections, [RESOLUTION_NOTE])
+
+
+# --- 7. Root cause analysis ------------------------------------------------------------------------
+
+def root_cause_analysis(db: Session, p: Params) -> Report:
+    latest = _rows(db, f"""
+        SELECT i.created_at, i.title, COALESCE(i.category, i.preliminary_category) AS category, i.primary_error_code,
+               a.result -> 'root_cause' ->> 'evidence_status' AS ev, a.result -> 'root_cause' ->> 'statement' AS statement
+        FROM incidents i
+        JOIN LATERAL (SELECT result FROM analyses WHERE incident_id = i.id AND status = 'succeeded'
+                      ORDER BY created_at DESC LIMIT 1) a ON true
+        WHERE i.tenant_id = :t AND i.created_at >= :since AND i.created_at < :until
+        ORDER BY i.created_at""", p.sql())
+    total = _one(db, f"SELECT count(*) AS n FROM incidents WHERE {IN_WINDOW}", p.sql())["n"]
+    by_cat: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for r in latest:
+        by_cat[_label(r["category"])][r["ev"] or "unknown"] += 1
+    statuses = ["confirmed", "probable", "possible", "insufficient_evidence"]
+    codes = _rows(db, f"""
+        SELECT primary_error_code AS code, count(*) AS n FROM incidents
+        WHERE {IN_WINDOW} AND primary_error_code IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 15""", p.sql())
+    sections = [
+        Section(heading="Summary", figures=[
+            ("Incidents", str(total)), ("With a completed investigation", str(len(latest))),
+            ("Root cause confirmed by the log", f"{sum(1 for r in latest if r['ev'] == 'confirmed')}"),
+            ("Insufficient evidence", f"{sum(1 for r in latest if r['ev'] == 'insufficient_evidence')}")]),
+        Section(heading="Root cause categories by evidence status", tables=[Table(
+            columns=["Category", "Total", *[_label(s) for s in statuses]],
+            rows=sorted([[c, sum(v.values()), *[v.get(s, 0) for s in statuses]] for c, v in by_cat.items()], key=lambda r: -r[1]),
+            empty="No completed investigations in this period.")]),
+        Section(heading="Most frequent error codes", tables=[Table(columns=["Error code", "Incidents"],
+                                                                     rows=[[r["code"], r["n"]] for r in codes])]),
+        Section(heading="Root causes", tables=[Table(
+            columns=["Logged", "Incident", "Category", "Evidence status", "Root cause"],
+            rows=[[p.local(r["created_at"]), r["title"], _label(r["category"]), _label(r["ev"]), r["statement"] or ""] for r in latest],
+            empty="No completed investigations in this period.")]),
+    ]
+    return _report(p, "root_cause_analysis", "Root cause analysis report", p.tenant_name, sections,
+                   ["Uses the latest completed investigation of each incident logged in the period."])
+
+
+# --- 8. Remediation effectiveness ------------------------------------------------------------------
+
+def remediation_effectiveness(db: Session, p: Params) -> Report:
+    rows = _rows(db, """
+        SELECT i.id, i.title, i.primary_error_code, i.resolved_at, i.resolution_notes,
+               (SELECT count(*) FROM incidents j WHERE j.tenant_id = i.tenant_id AND j.fingerprint = i.fingerprint
+                  AND j.created_at > i.resolved_at) AS recurred,
+               (SELECT min(j.created_at) FROM incidents j WHERE j.tenant_id = i.tenant_id AND j.fingerprint = i.fingerprint
+                  AND j.created_at > i.resolved_at) AS next_at
+        FROM incidents i
+        WHERE i.tenant_id = :t AND i.resolved_at >= :since AND i.resolved_at < :until AND i.fingerprint IS NOT NULL
+        ORDER BY i.resolved_at""", p.sql())
+    held = [r for r in rows if r["recurred"] == 0]
+    sections = [
+        Section(heading="Summary", figures=[
+            ("Incidents resolved", str(len(rows))), ("Failure has not come back", str(len(held))),
+            ("Failure came back", str(len(rows) - len(held))), ("Fix held", _pct(len(held), len(rows)))],
+            paragraphs=["A fix is counted as holding when no later incident with the same error fingerprint has been "
+                        "logged since the incident was resolved, up to the time this report was generated. Recently "
+                        "resolved incidents have had less time to recur."]),
+        Section(heading="Resolved incidents", tables=[Table(
+            columns=["Resolved", "Incident", "Error code", "Fix recorded", "Came back", "Next occurrence"],
+            rows=[[p.local(r["resolved_at"]), r["title"], r["primary_error_code"] or "", r["resolution_notes"] or "",
+                   r["recurred"], p.local(r["next_at"])] for r in rows], empty="No incidents were resolved in this period.")]),
+        Section(heading="Not measured yet", notice=(
+            "Remediation steps, owners and approvals are not tracked yet (the Remediation section is a later phase), so "
+            "this report judges fixes only by whether the same failure recurred.")),
+    ]
+    return _report(p, "remediation_effectiveness", "Remediation effectiveness report", p.tenant_name, sections)
+
+
+# --- registry ----------------------------------------------------------------------------------------
+
+@dataclass
+class ReportType:
+    key: str
+    title: str
+    description: str
+    period: str  # incident | day | week | month | range
+    build: Callable[[Session, Params], Report]
+    limitations: str = ""
+
+
+REPORT_TYPES: dict[str, ReportType] = {r.key: r for r in [
+    ReportType("investigation", "Individual investigation", "One incident: log evidence, root cause, alternatives, checks and fix.", "incident", investigation),
+    ReportType("daily_summary", "Daily summary", "Incidents logged and resolved on one day.", "day", daily_summary),
+    ReportType("weekly_operational", "Weekly operational", "Seven days: trend per day, repeating failures, most affected workflows, open critical incidents.", "week", weekly_operational),
+    ReportType("monthly_platform_health", "Monthly platform health", "One month compared with the previous one, by platform and category.", "month", monthly_platform_health,
+               "Covers failures only: job success rate and freshness need successful-run data."),
+    ReportType("recurring_failures", "Recurring failures", "Failures that happened more than once, with occurrences and known fixes.", "range", recurring_failures),
+    ReportType("sla_performance", "SLA performance", "Time to resolve and oldest open incidents.", "range", sla_performance,
+               "No SLA targets exist yet, so compliance and breaches are not measured."),
+    ReportType("root_cause_analysis", "Root cause analysis", "Root causes by category and evidence status, and top error codes.", "range", root_cause_analysis),
+    ReportType("remediation_effectiveness", "Remediation effectiveness", "Whether resolved failures came back.", "range", remediation_effectiveness,
+               "Judged by recurrence only; remediation tasks are not tracked yet."),
+]}

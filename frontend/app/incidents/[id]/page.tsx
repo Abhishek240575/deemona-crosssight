@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { api, EvidenceEvent, IncidentDetail, label, RootCauseAnalysis } from "@/lib/api";
+import { api, browserTimeZone, EvidenceEvent, IncidentDetail, label, RootCauseAnalysis } from "@/lib/api";
 
 function EvidenceChips({ ids, onPick, contra }: { ids: string[]; onPick: (id: string) => void; contra?: boolean }) {
   if (!ids.length) return <span className="muted">none cited</span>;
@@ -303,17 +303,28 @@ export default function IncidentPage() {
             <span>{incident.platform === "iics" ? "IICS / IDMC" : "PowerCenter"}</span>
             <span>· {incident.log_filename ?? incident.source} · {incident.total_lines} lines · {incident.log_format}</span>
             {incident.recurrence_count > 0 && (
-              <Link href={`/?fingerprint=${incident.fingerprint}`}><span className="badge sev-medium">seen {incident.recurrence_count} time{incident.recurrence_count === 1 ? "" : "s"} before</span></Link>
+              <Link href={`/incidents?fingerprint=${incident.fingerprint}`}><span className="badge sev-medium">seen {incident.recurrence_count} time{incident.recurrence_count === 1 ? "" : "s"} before</span></Link>
             )}
           </div>
         </div>
-        <button
-          className="secondary"
-          disabled={busy || incident.status === "analyzing"}
-          onClick={async () => { setBusy(true); try { setIncident(await api.reanalyze(incident.id)); } catch (e) { setError((e as Error).message); } setBusy(false); }}
-        >
-          {incident.status === "analyzing" ? "Analysing..." : analysis ? "Re-run analysis" : "Run analysis"}
-        </button>
+        <div className="row">
+          <button
+            className="secondary"
+            onClick={async () => {
+              try { await api.downloadReport("investigation", { incident_id: incident.id, tz: browserTimeZone() }, "pdf"); }
+              catch (e) { setError((e as Error).message); }
+            }}
+          >
+            Download report (PDF)
+          </button>
+          <button
+            className="secondary"
+            disabled={busy || incident.status === "analyzing"}
+            onClick={async () => { setBusy(true); try { setIncident(await api.reanalyze(incident.id)); } catch (e) { setError((e as Error).message); } setBusy(false); }}
+          >
+            {incident.status === "analyzing" ? "Analysing..." : analysis ? "Re-run analysis" : "Run analysis"}
+          </button>
+        </div>
       </div>
 
       <div className="grid2">
