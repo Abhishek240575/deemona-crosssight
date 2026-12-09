@@ -6,6 +6,11 @@ Endpoints used (Informatica "REST API Reference > Platform REST API version 2 re
   GET  {serverUrl}/api/v2/activity/activityLog/{id}              -> one entry
   GET  {serverUrl}/api/v2/activity/activityLog/{id}/sessionLog   -> the job's session log text
   POST {login_url}/ma/api/v2/user/logout
+  POST {serverUrl}/api/v2/job                                   -> start a task (remediation retry, after approval)
+  GET  {serverUrl}/api/v2/activity/activityLog?taskId=&runId=    -> the result of that run (post-action verification)
+
+Starting a job is documented for task types DMASK, DRS, DSS, MTT, PCS and WORKFLOW (linear
+taskflow) only; CrossSight offers retry for exactly those and nothing else.
 
 `login_url` is the POD login host, e.g. https://dm-us.informaticacloud.com (see
 Informatica's POD table). Activity log `state`: 1 success, 2 warnings/errors, 3 failed.
@@ -22,6 +27,7 @@ from typing import Any
 import httpx
 
 FAILED_STATES = {2, 3}
+RETRYABLE_TASK_TYPES = {"DMASK", "DRS", "DSS", "MTT", "PCS", "WORKFLOW"}
 _TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 
 
@@ -40,6 +46,7 @@ class ActivityEntry:
     end_time_utc: str | None
     error_msg: str | None
     raw: dict[str, Any]
+    object_id: str | None = None
 
     @property
     def failed(self) -> bool:
@@ -57,6 +64,7 @@ def _entry(d: dict[str, Any]) -> ActivityEntry:
         end_time_utc=d.get("endTimeUtc") or d.get("endTime"),
         error_msg=d.get("errorMsg"),
         raw=d,
+        object_id=str(d["objectId"]) if d.get("objectId") else None,
     )
 
 
@@ -144,6 +152,29 @@ class IICSClient:
 
     def get_session_log(self, log_id: str) -> str:
         return self._get(f"/api/v2/activity/activityLog/{log_id}/sessionLog", accept_json=False).text
+
+    def start_job(self, task_id: str, task_type: str) -> dict[str, Any]:
+        """Start a task run. Returns the job object (taskId, taskName, taskType, runId)."""
+        task_type = task_type.upper()
+        if task_type not in RETRYABLE_TASK_TYPES:
+            raise IICSError(f"IICS does not document starting tasks of type {task_type!r} through this API.")
+        if not self.server_url:
+            raise IICSError("Not logged in.")
+        r = self._http.post(
+            f"{self.server_url}/api/v2/job",
+            json={"@type": "job", "taskId": task_id, "taskType": task_type},
+            headers={**self._headers(), "Content-Type": "application/json"},
+        )
+        if r.status_code != 200:
+            raise IICSError(f"IICS POST /api/v2/job failed with HTTP {r.status_code}: {_short(r.text)}")
+        return r.json()
+
+    def find_run(self, task_id: str, run_id: str) -> ActivityEntry | None:
+        """The completed activity log entry of a run, or None while it is still running."""
+        r = self._get("/api/v2/activity/activityLog", params={"taskId": task_id, "runId": run_id})
+        data = r.json()
+        entries = [_entry(d) for d in (data if isinstance(data, list) else [data]) if d]
+        return entries[0] if entries else None
 
 
 def _short(text: str, n: int = 300) -> str:

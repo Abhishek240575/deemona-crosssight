@@ -547,6 +547,14 @@ def remediation_effectiveness(db: Session, p: Params) -> Report:
         WHERE i.tenant_id = :t AND i.resolved_at >= :since AND i.resolved_at < :until AND i.fingerprint IS NOT NULL
         ORDER BY i.resolved_at""", p.sql())
     held = [r for r in rows if r["recurred"] == 0]
+    actions = _rows(db, """
+        SELECT action_type, count(*) AS n,
+               count(*) FILTER (WHERE executed_at IS NOT NULL) AS run,
+               count(*) FILTER (WHERE status = 'verified') AS verified,
+               count(*) FILTER (WHERE status IN ('failed', 'verification_failed')) AS bad,
+               count(*) FILTER (WHERE status IN ('rejected', 'cancelled')) AS stopped
+        FROM remediation_actions WHERE tenant_id = :t AND created_at >= :since AND created_at < :until
+        GROUP BY 1 ORDER BY 2 DESC""", p.sql())
     sections = [
         Section(heading="Summary", figures=[
             ("Incidents resolved", str(len(rows))), ("Failure has not come back", str(len(held))),
@@ -558,9 +566,10 @@ def remediation_effectiveness(db: Session, p: Params) -> Report:
             columns=["Resolved", "Incident", "Error code", "Fix recorded", "Came back", "Next occurrence"],
             rows=[[p.local(r["resolved_at"]), r["title"], r["primary_error_code"] or "", r["resolution_notes"] or "",
                    r["recurred"], p.local(r["next_at"])] for r in rows], empty="No incidents were resolved in this period.")]),
-        Section(heading="Not measured yet", notice=(
-            "Remediation steps, owners and approvals are not tracked yet (the Remediation section is a later phase), so "
-            "this report judges fixes only by whether the same failure recurred.")),
+        Section(heading="Remediation actions", tables=[Table(
+            columns=["Action", "Proposed", "Approved and run", "Verified", "Failed or not verified", "Rejected or cancelled"],
+            rows=[[r["action_type"].replace("_", " "), r["n"], r["run"], r["verified"], r["bad"], r["stopped"]] for r in actions],
+            empty="No remediation actions were proposed in this period.")]),
     ]
     return _report(p, "remediation_effectiveness", "Remediation effectiveness report", p.tenant_name, sections)
 
@@ -588,5 +597,5 @@ REPORT_TYPES: dict[str, ReportType] = {r.key: r for r in [
                "Compliance and breaches cover only pipelines with an SLA configured."),
     ReportType("root_cause_analysis", "Root cause analysis", "Root causes by category and evidence status, and top error codes.", "range", root_cause_analysis),
     ReportType("remediation_effectiveness", "Remediation effectiveness", "Whether resolved failures came back.", "range", remediation_effectiveness,
-               "Judged by recurrence only; remediation tasks are not tracked yet."),
+               "Fixes are judged by recurrence; remediation actions by approval, execution and verification."),
 ]}

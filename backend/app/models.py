@@ -172,6 +172,8 @@ class Incident(Base):
     recovered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Latest Claude explanation of business impact: {"text", "model", "generated_at", "facts"}.
     impact_explanation: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
+    # Raised by an executed "escalate incident" remediation action; 0 = not escalated.
+    escalation_level: Mapped[int] = mapped_column(Integer, default=0)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -298,3 +300,72 @@ class TenantSSO(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class RemediationSettings(Base):
+    """Where a tenant's remediation actions are delivered. Webhook URLs (Slack, Microsoft Teams or a
+    generic JSON endpoint such as a ServiceNow or Jira inbound webhook) carry secrets in their path,
+    so they are stored encrypted and never returned."""
+
+    __tablename__ = "remediation_settings"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
+    webhook_format: Mapped[str] = mapped_column(String(20), default="generic")  # slack | teams | generic
+    support_webhook_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    escalation_webhook_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ticket_webhook_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class RemediationAction(Base):
+    """One proposed remediation step. Only the fixed action types in app/services/remediation.py
+    exist; nothing here can carry SQL, shell commands or configuration changes. Every action needs a
+    human approval before it is executed."""
+
+    __tablename__ = "remediation_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
+    action_type: Mapped[str] = mapped_column(String(40))
+    params: Mapped[dict] = mapped_column(JsonType, default=dict)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # recommendation | manual
+    status: Mapped[str] = mapped_column(String(30), default="proposed")
+    requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    requested_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    decided_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    decided_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result: Mapped[dict] = mapped_column(JsonType, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification: Mapped[dict] = mapped_column(JsonType, default=dict)
+    ticket_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    events: Mapped[list[RemediationEvent]] = relationship(
+        back_populates="action", cascade="all, delete-orphan", order_by="RemediationEvent.id"
+    )
+
+    __table_args__ = (UniqueConstraint("tenant_id", "ticket_number", name="uq_remediation_ticket_number"),)
+
+
+class RemediationEvent(Base):
+    """The execution trail of one action: proposed, approved, rejected, executing, executed, failed,
+    verified... Kept with the action; security-relevant steps are also in the audit log."""
+
+    __tablename__ = "remediation_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    action_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("remediation_actions.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    actor_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    details: Mapped[dict] = mapped_column(JsonType, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    action: Mapped[RemediationAction] = relationship(back_populates="events")

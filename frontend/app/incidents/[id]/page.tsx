@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { RemediationPanel } from "@/components/Remediation";
 import { SlaPanel } from "@/components/SlaPanel";
 import { api, browserTimeZone, EvidenceEvent, IncidentDetail, label, RootCauseAnalysis } from "@/lib/api";
 
@@ -393,6 +394,8 @@ export default function IncidentPage() {
           </div>
 
           <SlaPanel key={`${incident.id}-${incident.resolved_at ?? ""}`} incidentId={incident.id} />
+
+          <RemediationPanel incidentId={incident.id} />
 
           <div className="panel">
             <h2>Resolution</h2>
