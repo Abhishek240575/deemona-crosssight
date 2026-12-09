@@ -1,0 +1,9 @@
+# SYNTHETIC SAMPLE for trying CrossSight. Not real Informatica output; names, hosts and IDs are made up.
+2026-12-08 07:15:02.611 <TASK_a90f13-MAPPING> INFO: [TM_6014] Initializing session [mt_SFDC_Accounts_To_DW] at [Tue Dec 08 07:15:02 2026].
+2026-12-08 07:15:02.620 <TASK_a90f13-MAPPING> INFO: [TM_6685] Workflow: [wf_mt_SFDC_Accounts_To_DW] Run Instance Name: [] Run Id: [402115]
+2026-12-08 07:15:02.622 <TASK_a90f13-MAPPING> INFO: Secure Agent: [sa-prod-east-02]
+2026-12-08 07:15:03.104 <TASK_a90f13-READER_1_1_1> INFO: [SFDC_31101] Connecting to Salesforce service URL [https://login.salesforce.com/services/Soap/u/60.0] as user [integration.user@example.com].
+2026-12-08 07:15:04.377 <TASK_a90f13-READER_1_1_1> SEVERE: [SFDC_31102] Login to Salesforce failed: INVALID_LOGIN: Invalid username, password, security token; or user locked out.
+2026-12-08 07:15:04.380 <TASK_a90f13-READER_1_1_1> SEVERE: [RR_4036] Error connecting to database...
+2026-12-08 07:15:04.392 <TASK_a90f13-MAPPING> SEVERE: [TM_6085] A fatal error occurred at the source. The session run terminated.
+2026-12-08 07:15:04.410 <TASK_a90f13-MAPPING> INFO: [TM_6020] Session [mt_SFDC_Accounts_To_DW] completed with failure.

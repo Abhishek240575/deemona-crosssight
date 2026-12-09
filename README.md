@@ -64,6 +64,10 @@ production schema change.
 Model: `claude-opus-5-5` with structured outputs, effort `high`, and the API's server-side refusal
 fallback enabled. Change with `CROSSSIGHT_CLAUDE_MODEL` / `CROSSSIGHT_CLAUDE_EFFORT`.
 
+## Sample logs
+
+`samples/` has synthetic IICS and PowerCenter logs (clearly labelled, not real Informatica output) covering common failures, for trying the app. See [samples/README.md](samples/README.md).
+
 ## Running it
 
 ### With Docker Compose

@@ -1,0 +1,18 @@
+# SYNTHETIC SAMPLE for trying CrossSight. Not real Informatica output; names, hosts and IDs are made up.
+2026-12-08 04:10:00 : INFO : (41207 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6014 : Initializing session [s_m_LOAD_FACT_SHIPMENT] at [Tue Dec 08 04:10:00 2026].
+2026-12-08 04:10:00 : INFO : (41207 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6686 : Folder: [DW_LOGISTICS]
+2026-12-08 04:10:00 : INFO : (41207 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6685 : Workflow: [wf_LOGISTICS_DAILY] Run Instance Name: [] Run Id: [77390]
+2026-12-08 04:10:00 : INFO : (41207 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6101 : Mapping name: m_LOAD_FACT_SHIPMENT.
+2026-12-08 04:10:01 : INFO : (41207 | DIRECTOR) : (IS | IS_DW_PROD) : node01_dwprd : TM_6226 : Database connection [ORA_DW_TGT] user [DW_ETL]
+2026-12-08 04:10:03 : INFO : (41207 | READER_1_1_1) : (IS | IS_DW_PROD) : node01_dwprd : RR_4050 : First row returned from database to reader : (Tue Dec 08 04:10:03 2026)
+2026-12-08 04:31:47 : INFO : (41207 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8161 : TARGET BASED COMMIT POINT  Tue Dec 08 04:31:47 2026
+2026-12-08 04:38:12 : ERROR : (41207 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8229 : Database errors occurred: 
+ORA-01653: unable to extend table DW.FACT_SHIPMENT by 8192 in tablespace DW_DATA_TS
+
+Database driver error...
+Function Name : Execute Multiple
+SQL Stmt : INSERT INTO DW.FACT_SHIPMENT(SHIPMENT_ID,ORDER_ID,SHIP_DT,CARRIER_ID,QTY) VALUES ( ?, ?, ?, ?, ?)
+2026-12-08 04:38:12 : ERROR : (41207 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8425 : ERROR: Writer execution failed.
+2026-12-08 04:38:13 : INFO : (41207 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8333 : Rolling back all the targets due to fatal session error.
+2026-12-08 04:38:14 : INFO : (41207 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8036 : Target: FACT_SHIPMENT (Instance Name: [FACT_SHIPMENT]) Requested rows [1250000] Applied rows [1240000] Rejected rows [10000] Affected rows [1240000]
+2026-12-08 04:38:14 : ERROR : (41207 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6020 : Session [s_m_LOAD_FACT_SHIPMENT] completed with failure.

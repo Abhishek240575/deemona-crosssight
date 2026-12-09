@@ -29,10 +29,12 @@ def select_primary_error(parsed: ParsedLog) -> LogEvent | None:
         errors = [e for e in parsed.events if e.severity is Severity.WARNING]
     if not errors:
         return None
-    specific = [e for e in errors if not is_summary(e)]
-    with_external = [e for e in specific if e.external_codes]
+    # An error carrying a database/HTTP/JVM code is the most specific evidence there is, even
+    # when Informatica wraps it in a "task failed" sentence.
+    with_external = [e for e in errors if e.external_codes]
     if with_external:
         return with_external[0]
+    specific = [e for e in errors if not is_summary(e)]
     if specific:
         return specific[0]
     return errors[0]
@@ -67,19 +69,23 @@ _CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [
         r"(ORA-01017|ORA-28000|ORA-28001|login failed|invalid username|invalid password|authentication failed|"
         r"invalid credentials|password has expired|SQLSTATE-28000|Msg 18456|401 Unauthorized)",
         re.IGNORECASE)),
+    ("schema_mismatch", re.compile(
+        r"(ORA-00904|ORA-00942|ORA-00932|ORA-12899|invalid column|table or view does not exist|"
+        r"column .* not found|inconsistent datatypes|value too large for column|no such column|"
+        r"SQLSTATE-42S0[12]|SQLSTATE-42703|metadata mismatch|field mismatch)",
+        re.IGNORECASE)),
     ("permission", re.compile(
         r"(ORA-01031|ORA-00942.*privilege|insufficient privileges|permission denied|access denied|"
         r"not authorized|403 Forbidden|SQLSTATE-42501)",
         re.IGNORECASE)),
     ("database_connectivity", re.compile(
         r"(TNS-\d+|ORA-12\d{3}|ORA-03113|ORA-03114|could not connect|connection refused|connection reset|"
-        r"unable to connect|database driver error|communication link failure|SQLSTATE-08\d{3}|Msg 53\b|"
+        r"unable to connect|failed to connect|login timeout|establishing a connection|communication link failure|SQLSTATE-08\d{3}|Msg 53\b|"
         r"network adapter could not establish)",
         re.IGNORECASE)),
-    ("schema_mismatch", re.compile(
-        r"(ORA-00904|ORA-00942|ORA-00932|ORA-12899|invalid column|table or view does not exist|"
-        r"column .* not found|inconsistent datatypes|value too large for column|no such column|"
-        r"SQLSTATE-42S0[12]|SQLSTATE-42703|metadata mismatch|field mismatch)",
+    ("configuration_or_parameter", re.compile(
+        r"(parameter file|\$\$\w+|mapping parameter|undefined (?:parameter|variable)|invalid (?:connection|configuration)|"
+        r"connection .* (?:not found|does not exist)|missing (?:property|parameter))",
         re.IGNORECASE)),
     ("file_not_found", re.compile(
         r"(no such file|file not found|cannot open (?:the )?(?:source |input )?file|does not exist.*file|"
@@ -95,10 +101,6 @@ _CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [
         r"(invalid number|ORA-01722|ORA-01861|ORA-01858|conversion error|data conversion|invalid date|"
         r"transformation error.*row|row rejected|rejected row|unparseable|malformed|parse error|"
         r"invalid (?:character|byte sequence|decimal))",
-        re.IGNORECASE)),
-    ("configuration_or_parameter", re.compile(
-        r"(parameter file|\$\$\w+|mapping parameter|undefined (?:parameter|variable)|invalid (?:connection|configuration)|"
-        r"connection .* (?:not found|does not exist)|missing (?:property|parameter))",
         re.IGNORECASE)),
     ("agent_or_service_unavailable", re.compile(
         r"(secure agent .*(?:down|unavailable|not running|disconnected)|integration service .*(?:unavailable|not running)|"

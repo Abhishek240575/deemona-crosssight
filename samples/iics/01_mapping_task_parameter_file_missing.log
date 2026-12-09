@@ -1,0 +1,11 @@
+# SYNTHETIC SAMPLE for trying CrossSight. Not real Informatica output; names, hosts and IDs are made up.
+2026-12-08 02:00:04.118 <TASK_7c41e2-MAPPING> INFO: [TM_6014] Initializing session [mt_Load_Orders_Daily] at [Tue Dec 08 02:00:04 2026].
+2026-12-08 02:00:04.120 <TASK_7c41e2-MAPPING> INFO: [TM_6685] Workflow: [wf_mt_Load_Orders_Daily] Run Instance Name: [] Run Id: [401877]
+2026-12-08 02:00:04.121 <TASK_7c41e2-MAPPING> INFO: Runtime Environment: [RE_PROD_EAST]
+2026-12-08 02:00:04.121 <TASK_7c41e2-MAPPING> INFO: Secure Agent: [sa-prod-east-01]
+2026-12-08 02:00:04.125 <TASK_7c41e2-MAPPING> INFO: [TM_6101] Mapping name: m_Load_Orders_Daily.
+2026-12-08 02:00:04.233 <TASK_7c41e2-MAPPING> INFO: Using parameter file [/opt/infaagent/apps/Data_Integration_Server/data/userparameters/orders_daily.param]
+2026-12-08 02:00:04.240 <TASK_7c41e2-MAPPING> SEVERE: [VAR_27085] Parameter file [/opt/infaagent/apps/Data_Integration_Server/data/userparameters/orders_daily.param] not found: No such file or directory.
+2026-12-08 02:00:04.241 <TASK_7c41e2-MAPPING> SEVERE: [TM_6270] Error: Variable parameter expansion error.
+2026-12-08 02:00:04.250 <TASK_7c41e2-MAPPING> SEVERE: [TM_6292] Session initialization failed: unable to resolve mapping parameter $$LOAD_DATE.
+2026-12-08 02:00:04.302 <TASK_7c41e2-MAPPING> INFO: [TM_6020] Session [mt_Load_Orders_Daily] completed with failure.
