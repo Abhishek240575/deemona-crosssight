@@ -1,0 +1,13 @@
+# Synthetic IDMC mapping task log used as a test fixture.
+# Layout: timestamp LEVEL [component] message
+2026-12-09 01:14:00.012 INFO [TaskManager] Mapping task MT_LOAD_CUSTOMER_DIM started. Run ID: 88213
+2026-12-09 01:14:00.015 INFO [TaskManager] Mapping: m_LOAD_CUSTOMER_DIM
+2026-12-09 01:14:00.020 INFO [TaskManager] Runtime Environment: IDMC_RUNTIME_PROD_01
+2026-12-09 01:14:00.021 INFO [TaskManager] Secure Agent: IDMC_SECURE_AGENT_01
+2026-12-09 01:14:03.034 INFO [OracleConnector] Connecting to Oracle service CRMPRD (connect timeout 30s)
+2026-12-09 01:14:33.040 WARN [OracleConnector] No response from database host within 30000 ms
+2026-12-09 01:14:33.043 ERROR [OracleConnector] ORA-12170: TNS:Connect timeout occurred
+2026-12-09 01:14:33.050 ERROR [Reader] READER_1_1_1 failed to initialize source SQ_CUSTOMER
+2026-12-09 01:14:33.100 ERROR [Mapping] Mapping m_LOAD_CUSTOMER_DIM failed.
+2026-12-09 01:14:33.120 INFO [Stats] Source rows read: 0, Target rows written: 0, Rejected rows: 0
+2026-12-09 01:14:33.200 ERROR [TaskManager] Mapping task MT_LOAD_CUSTOMER_DIM failed with status FAILED.

@@ -159,3 +159,26 @@ def test_connector_without_secret_env(client, monkeypatch):
     c = client.post("/api/connectors", json={"name": "x", "login_url": "https://dm-us.informaticacloud.com", "username": "u", "secret_env": "IICS_MISSING"}).json()
     r = client.get(f"/api/connectors/{c['id']}/activity")
     assert r.status_code == 422 and "IICS_MISSING" in r.json()["detail"]
+
+
+def test_reanalysis_reparses_with_current_parser(client, fixture_text):
+    from app import db as dbmod
+    from app.models import Incident
+
+    inc = upload(client, fixture_text("idmc_agent_connect_timeout.log"), name="idmc.txt").json()
+    assert inc["log_format"] == "generic_ts_level"
+    assert inc["facts"]["task"] == "MT_LOAD_CUSTOMER_DIM"
+    # Simulate an incident stored by an older parser.
+    with dbmod.session_factory()() as db:
+        row = db.get(Incident, inc["id"])
+        row.facts = {"run_status": "failed", "workflow": "wf_from_upload_form"}
+        row.log_format = "plain_text"
+        db.commit()
+    detail = client.post(f"/api/incidents/{inc['id']}/analyze").json()
+    detail = client.get(f"/api/incidents/{inc['id']}").json()
+    assert detail["log_format"] == "generic_ts_level"
+    assert detail["facts"]["mapping"] == "m_LOAD_CUSTOMER_DIM"
+    assert detail["facts"]["workflow"] == "wf_from_upload_form"
+    assert detail["status"] == "analyzed"
+    ids = [e["evidence_id"] for e in detail["events"]]
+    assert len(ids) == len(set(ids))

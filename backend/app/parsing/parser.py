@@ -13,6 +13,10 @@ Layouts handled:
                  ERROR<TAB>3/15/2024 2:15:01 AM<TAB>node01<TAB>WRITER_1_*_1<TAB>WRT_8229<TAB>Database errors...
   iics_session   IICS / IDMC Data Integration session log
                  2024-03-15 02:15:01.512 <TASK_7f3a-WRITER_1_*_1> SEVERE: [WRT_8229] Database errors...
+  generic_ts_level  timestamp, level, optional [component] (IDMC agent / connector logs, exports)
+                 2026-12-09 01:14:33.043 ERROR [OracleConnector] ORA-12170: TNS:Connect timeout occurred
+
+Comment lines (#, //, "-- ") are skipped and counted, never treated as events.
 
 Nothing here calls a model. Same input, same output.
 """
@@ -70,7 +74,19 @@ HEADER_PATTERNS: list[HeaderPattern] = [
         ),
         Platform.POWERCENTER,
     ),
+    HeaderPattern(
+        "generic_ts_level",
+        re.compile(
+            r"^(?P<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\s+"
+            r"\[?" + _SEV + r"\]?\s*:?\s+(?:\[(?P<thread>[^\]]*)\]\s*:?\s*)?"
+            r"(?:(?P<code>" + _CODE + r")\s*:\s*)?(?P<msg>.*)$"
+        ),
+        Platform.IICS,
+    ),
 ]
+
+# Lines that are comments in a hand-made or annotated log. They are never events.
+_COMMENT = re.compile(r"^\s*(?:#|//|--\s)")
 
 # Error codes raised by systems underneath Informatica (databases, JVM). These are usually
 # closer to the real cause than the Informatica wrapper code that reports them.
@@ -104,13 +120,23 @@ _FACT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("folder", re.compile(r"Folder:\s*\[([^\]]+)\]")),
     ("folder", re.compile(r"workflow \[[^\]]+\] in folder \[([^\]]+)\]")),
     ("repository", re.compile(r"Repository Name:\s*\[([^\]]+)\]")),
-    ("run_id", re.compile(r"Run Id:\s*\[(\d+)\]")),
+    ("run_id", re.compile(r"Run Id\s*[:=]?\s*\[?(\d+)\]?", re.IGNORECASE)),
     ("mapping", re.compile(r"Mapping name:\s*\[?([^\]\s,]+?)\]?(?:[.,\s]|$)")),
     ("mapping", re.compile(r"\bmapping \[([^\]]+)\]", re.IGNORECASE)),
+    ("mapping", re.compile(r"^Mapping\s*[:=]\s*\[?([\w.$-]+)")),
     ("integration_service", re.compile(r"Integration Service:?\s*\[([^\]]+)\]")),
     ("task", re.compile(r"(?:Mapping task|Taskflow|Task) name:?\s*\[([^\]]+)\]")),
+    ("task", re.compile(r"\b(?:Mapping task|Taskflow)\s+\[?([A-Za-z][\w.$-]*)\]?\s+(?:started|starting|initiali[sz])", re.IGNORECASE)),
     ("secure_agent", re.compile(r"Secure Agent:?\s*\[?([\w.-]+)\]?")),
-    ("runtime_environment", re.compile(r"Runtime Environment:?\s*\[([^\]]+)\]")),
+    ("runtime_environment", re.compile(r"Runtime Environment\s*[:=]?\s*\[?([\w.-]+)\]?", re.IGNORECASE)),
+]
+
+# Row counts. Informatica words these differently per product and version, so match the
+# common shapes ("Source rows read: 0", "Rejected rows [3]", "Applied rows = 10").
+_ROW_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("rows_read", re.compile(r"\b(?:source )?rows? read\s*[:=\[]\s*(\d+)|\bread rows?\s*[:=\[]\s*(\d+)", re.IGNORECASE)),
+    ("rows_written", re.compile(r"\b(?:target )?rows? (?:written|loaded|inserted)\s*[:=\[]\s*(\d+)|\bapplied rows\s*[:=\[]\s*(\d+)|\bsuccess rows\s*[:=\[]\s*(\d+)", re.IGNORECASE)),
+    ("rows_rejected", re.compile(r"\brejected rows\s*[:=\[]\s*(\d+)|\brows? rejected\s*[:=\[]\s*(\d+)|\berror rows\s*[:=\[]\s*(\d+)", re.IGNORECASE)),
 ]
 
 _FAILURE_STATUS = re.compile(
@@ -148,7 +174,11 @@ def parse_log(text: str, platform: Platform | None = None) -> ParsedLog:
     unparsed = 0
     current: LogEvent | None = None
 
+    comments = 0
     for idx, line in enumerate(lines, start=1):
+        if _COMMENT.match(line):
+            comments += 1
+            continue
         hit = _match_header(line)
         if hit:
             pattern, m = hit
@@ -193,6 +223,7 @@ def parse_log(text: str, platform: Platform | None = None) -> ParsedLog:
         facts=facts,
         total_lines=len(lines),
         unparsed_lines=unparsed,
+        comment_lines=comments,
     )
 
 
@@ -203,7 +234,7 @@ _PLAIN_WARN = re.compile(r"\bwarn(?:ing)?\b", re.IGNORECASE)
 def _plain_events(lines: list[str]) -> list[LogEvent]:
     events: list[LogEvent] = []
     for idx, line in enumerate(lines, start=1):
-        if not line.strip():
+        if not line.strip() or _COMMENT.match(line):
             continue
         if _PLAIN_ERROR.search(line):
             sev = Severity.ERROR
@@ -224,6 +255,10 @@ def extract_facts(events: list[LogEvent]) -> dict[str, str]:
             m = pattern.search(event.message)
             if m and m.group(1).strip():
                 facts[key] = m.group(1).strip()
+        for key, pattern in _ROW_PATTERNS:
+            m = pattern.search(event.message)
+            if m:
+                facts[key] = next(g for g in m.groups() if g is not None)  # last report wins
         if event.timestamp and "first_timestamp" not in facts:
             facts["first_timestamp"] = event.timestamp
         if event.timestamp:

@@ -2,7 +2,7 @@
 
 A parser turns raw log text into an ordered list of LogEvent records. Every event keeps
 the 1-based line range it came from, so anything derived from it (the primary error,
-Claude's hypotheses, the UI) can point back at the exact lines of the original log.
+Claude's analysis, the UI) can point back at the exact lines of the original log.
 """
 
 from __future__ import annotations
@@ -81,6 +81,7 @@ class ParsedLog:
     facts: dict[str, str]  # workflow, session, mapping, folder, task, run status ...
     total_lines: int
     unparsed_lines: int  # lines that matched no record header and had no record to attach to
+    comment_lines: int = 0  # lines starting with #, // or "-- " (skipped)
 
     @property
     def problems(self) -> list[LogEvent]:

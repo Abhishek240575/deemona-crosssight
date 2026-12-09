@@ -66,3 +66,16 @@ pre { white-space: pre-wrap; word-break: break-word; margin: 0; }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.quote { border-left: 4px solid var(--critical); background: #fff7f7; padding: 8px 12px; border-radius: 4px; margin-bottom: 8px; }
+.quote pre { font-size: 13px; }
+dl.facts.inline { grid-template-columns: max-content 1fr max-content 1fr; }
+table.timeline td, table.timeline th { padding: 5px 6px; font-size: 13px; }
+table.timeline tr.root td { background: #fff1f2; }
+.ev-confirmed { background: var(--ok); color: #fff; border-color: var(--ok); }
+.ev-probable { background: #dbeafe; color: #1e3a8a; border-color: #93c5fd; }
+.ev-possible { background: #fef3c7; color: var(--medium); border-color: #fcd34d; }
+.ev-insufficient_evidence { background: #e5e7eb; color: #374151; }
+.str-strong { background: #dbeafe; color: #1e3a8a; }
+.str-moderate { background: #f3f4f6; }
+.str-weak { background: #fff; color: var(--muted); }
+details > summary { cursor: pointer; }
