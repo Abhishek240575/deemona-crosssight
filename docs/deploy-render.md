@@ -147,6 +147,16 @@ taxes; your Anthropic invoice is authoritative. If prices change or you use anot
 `CROSSSIGHT_AI_PRICES` on crosssight-api, for example `{"claude-opus-5-5": [4, 20]}` (USD per
 million input and output tokens). No other new variables are needed.
 
+## Reports
+
+**Reports** offers eight reports, each as PDF or CSV, generated from the database when downloaded:
+individual investigation, daily summary, weekly operational, monthly platform health, recurring
+failures, SLA performance, root cause analysis and remediation effectiveness. Days are counted in the
+viewer's browser time zone. Downloads are recorded in the audit log. The SLA performance report
+states that SLA compliance is not measured yet (no SLA targets exist); the remediation report judges
+fixes by whether the same failure came back. CSV cells that look like spreadsheet formulas are
+prefixed with `'` so a malicious log line cannot run in Excel. No configuration is needed.
+
 ## IICS connectors
 
 For each IICS org you want to pull failed jobs from, open **IICS connectors** in CrossSight, add a

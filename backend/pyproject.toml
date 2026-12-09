@@ -16,6 +16,8 @@ dependencies = [
   "alembic>=1.13",
   "pyjwt[crypto]>=2.9",
   "cryptography>=43",
+  "reportlab>=4.2",
+  "tzdata>=2024.1",  # time zones (incl. legacy names browsers report) on hosts without system tzdata
 ]
 
 [project.optional-dependencies]

@@ -219,6 +219,26 @@ export type AIUsage = {
   pricing: { checked: string; currency: string; unit: string; models: Record<string, { input: number; output: number }>; note: string };
 };
 
+export type ReportType = { key: string; title: string; description: string; period: "incident" | "day" | "week" | "month" | "range"; limitations: string };
+
+export type ReportDoc = {
+  type: string;
+  title: string;
+  subtitle: string;
+  tenant: string;
+  generated_at: string;
+  generated_by: string;
+  period: string;
+  data_notes: string[];
+  sections: {
+    heading: string;
+    paragraphs: string[];
+    figures: [string, string][];
+    notice: string;
+    tables: { title: string; columns: string[]; rows: (string | number | null)[][]; empty: string }[];
+  }[];
+};
+
 export type AuthConfig = { local_login: boolean; sso_enabled: boolean; sso_label: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -245,6 +265,47 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
+
+/** Fetch a file with the user's credentials and hand it to the browser as a download. */
+async function download(path: string, fallbackName: string): Promise<void> {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const tenant = getTenantOverride();
+  if (tenant) headers.set("X-Tenant-Id", tenant);
+  const res = await fetch(`${API_URL}${path}`, { headers, cache: "no-store" });
+  if (res.status === 401) {
+    clearSession();
+    goToLogin();
+  }
+  if (!res.ok) {
+    let detail = `${res.status} ${res.statusText}`;
+    try {
+      const body = await res.json();
+      if (body?.detail) detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(detail);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export const browserTimeZone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+};
 
 const json = (body: unknown, method = "POST"): RequestInit => ({
   method,
@@ -298,6 +359,11 @@ export const api = {
   overview: (days: number) => request<Overview>(`/api/dashboard/overview?days=${days}`),
   aiUsage: (days: number, allTenants: boolean) =>
     request<AIUsage>(`/api/dashboard/ai-usage?days=${days}${allTenants ? "&all_tenants=true" : ""}`),
+  reportTypes: () => request<ReportType[]>(`/api/reports`),
+  reportPreview: (key: string, params: Record<string, string>) =>
+    request<ReportDoc>(`/api/reports/${key}?${new URLSearchParams({ ...params, format: "json" })}`),
+  downloadReport: (key: string, params: Record<string, string>, format: "pdf" | "csv") =>
+    download(`/api/reports/${key}?${new URLSearchParams({ ...params, format })}`, `crosssight-${key}.${format}`),
   listAudit: (params: Record<string, string>) =>
     request<{ items: AuditEntry[]; total: number }>(`/api/audit-logs?${new URLSearchParams(params)}`),
 };
