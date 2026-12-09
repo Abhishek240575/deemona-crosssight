@@ -192,6 +192,18 @@ export type Overview = {
     has_known_fix: boolean;
   }[];
   top_objects: { object: string; platform: string; count: number; open: number }[];
+  sla: {
+    configured_slas: number;
+    compliance_pct: number | null;
+    status_counts: Record<SlaStatus, number>;
+    breached_open_now: number;
+    at_risk_now: number;
+    mttd: MinuteStats;
+    mttr: MinuteStats & { using_resolved_time: number };
+    repeat_failures: { n: number; rate_pct: number | null; lookback_days: number };
+    incidents_without_failure_time: number;
+    definitions: Record<string, string>;
+  };
   not_available: { metric: string; reason: string }[];
 };
 
@@ -384,6 +396,106 @@ const json = (body: unknown, method = "POST"): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+export type Criticality = "critical" | "high" | "medium" | "low";
+export type SlaStatus = "met" | "breached" | "at_risk" | "on_track" | "unknown";
+export type EscalationRule = { trigger: "minutes_after_failure" | "minutes_before_deadline" | "on_breach"; minutes: number; notify: string };
+
+export type SlaPolicyIn = {
+  platform: "powercenter" | "iics";
+  pipeline_name: string;
+  criticality: Criticality;
+  timezone: string;
+  window_start: string | null;
+  window_end: string | null;
+  deadline: string;
+  at_risk_minutes: number;
+  business_owner: string;
+  business_owner_email: string | null;
+  business_service: string;
+  escalation_rules: EscalationRule[];
+  enabled: boolean;
+};
+
+export type SlaPolicy = SlaPolicyIn & { id: string; created_at: string; updated_at: string };
+
+export type SlaEval = {
+  failed_at: string | null;
+  failed_at_source: "recorded" | "iics_activity" | "log" | null;
+  detected_at: string;
+  recovered_at: string | null;
+  recovered_at_source: "recorded" | "resolved" | null;
+  run_window_start: string | null;
+  deadline: string | null;
+  status: SlaStatus | null;
+  minutes_to_deadline: number | null;
+  minutes_late: number | null;
+  time_to_detect_minutes: number | null;
+  time_to_recover_minutes: number | null;
+  escalations_due: { level: number; trigger: string; minutes: number; notify: string }[];
+};
+
+export type ImpactExplanation = {
+  summary: string;
+  affected: string[];
+  message_for_business_owner: string;
+  unknowns: string[];
+  model: string;
+  generated_at: string;
+};
+
+export type IncidentSla = SlaEval & {
+  pipeline: string | null;
+  platform: string;
+  sla: (SlaPolicyIn & { id: string }) | null;
+  repeat: { is_repeat: boolean; previous_in_lookback: number; lookback_days?: number };
+  impact_explanation: ImpactExplanation | null;
+};
+
+export type SlaItem = SlaEval & {
+  incident_id: string;
+  title: string;
+  pipeline: string;
+  platform: string;
+  incident_status: string;
+  severity: string | null;
+  criticality: Criticality;
+  business_owner: string;
+  business_service: string;
+  sla_id: string;
+};
+
+export type MinuteStats = { n: number; mean_minutes: number | null; median_minutes: number | null };
+
+export type SlaSummary = {
+  days: number;
+  configured_slas: number;
+  incidents: number;
+  incidents_without_failure_time: number;
+  sla_status_counts: Record<SlaStatus, number>;
+  sla_compliance_pct: number | null;
+  mttd: MinuteStats;
+  mttr: MinuteStats & { using_resolved_time: number };
+  repeat_failures: { n: number; rate_pct: number | null; lookback_days: number };
+  open_on_sla_pipelines: SlaItem[];
+  breaches: SlaItem[];
+  pipelines: {
+    pipeline: string;
+    platform: string;
+    has_sla: boolean;
+    criticality: Criticality | null;
+    business_owner: string | null;
+    incidents: number;
+    repeat_failures: number;
+    breached: number;
+    met: number;
+    compliance_pct: number | null;
+    repeat_rate_pct: number | null;
+    mttd_minutes: number | null;
+    mttr_minutes: number | null;
+  }[];
+  definitions: Record<string, string>;
+};
+
 export const api = {
   listIncidents: (params: Record<string, string>) =>
     request<{ items: IncidentSummary[]; total: number }>(`/api/incidents?${new URLSearchParams(params)}`),
@@ -446,6 +558,15 @@ export const api = {
   pipelineDetail: (name: string, platform: string, days: number) =>
     request<PipelineDetail>(`/api/pipelines/detail?${new URLSearchParams({ name, platform, days: String(days) })}`),
   intelligence: (days: number) => request<Intelligence>(`/api/intelligence?days=${days}`),
+  slaPolicies: () => request<SlaPolicy[]>(`/api/sla/policies`),
+  createSlaPolicy: (body: SlaPolicyIn) => request<SlaPolicy>(`/api/sla/policies`, json(body)),
+  updateSlaPolicy: (id: string, body: SlaPolicyIn) => request<SlaPolicy>(`/api/sla/policies/${id}`, json(body, "PUT")),
+  deleteSlaPolicy: (id: string) => request<void>(`/api/sla/policies/${id}`, { method: "DELETE" }),
+  slaSummary: (days: number) => request<SlaSummary>(`/api/sla/summary?days=${days}`),
+  incidentSla: (id: string) => request<IncidentSla>(`/api/sla/incidents/${id}`),
+  setIncidentTimeline: (id: string, body: { failed_at?: string | null; recovered_at?: string | null }) =>
+    request<IncidentSla>(`/api/sla/incidents/${id}/timeline`, json(body, "PUT")),
+  explainImpact: (id: string) => request<IncidentSla>(`/api/sla/incidents/${id}/explain`, { method: "POST" }),
 };
 
 export const label = (s: string | null | undefined) => (s ? s.replaceAll("_", " ") : "");

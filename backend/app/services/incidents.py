@@ -50,7 +50,7 @@ def _title(t: Triage, metadata: dict[str, str], filename: str | None) -> str:
     return f"{subject}: {code} {what}".strip()[:300]
 
 
-_SOURCE_META_KEYS = {"workflow", "session", "folder", "task", "run_id", "occurred_at", "iics_activity_error", "iics_task_type"}
+_SOURCE_META_KEYS = {"workflow", "session", "folder", "task", "run_id", "occurred_at", "failed_at_utc", "iics_activity_error", "iics_task_type"}
 
 
 def apply_triage(incident: Incident, t: Triage, metadata: dict[str, str]) -> None:

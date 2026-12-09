@@ -21,3 +21,5 @@ export const usd = (n: number | null | undefined, digits = 2) =>
   n === null || n === undefined ? "—" : `$${n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 
 export const int = (n: number) => n.toLocaleString();
+
+export const fmtMinutes = (m: number | null | undefined) => (m === null || m === undefined ? "—" : fmtHours(m / 60));

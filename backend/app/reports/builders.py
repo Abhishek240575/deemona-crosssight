@@ -194,8 +194,8 @@ def _report(p: Params, type_: str, title: str, subtitle: str, sections: list[Sec
 
 
 RESOLUTION_NOTE = ("Resolution time is measured from when an incident was logged in CrossSight to when it was marked "
-                   "resolved. It is not time-to-recovery: CrossSight does not record when the job failed or when its "
-                   "data was recovered.")
+                   "resolved. It is not time-to-recovery; the SLA performance report measures MTTD and MTTR from the "
+                   "failure time.")
 
 
 # --- 1. Individual investigation ---------------------------------------------------------------
@@ -430,7 +430,14 @@ def recurring_failures(db: Session, p: Params) -> Report:
 
 # --- 6. SLA performance ---------------------------------------------------------------------------
 
+def _mins(m: float | None) -> str:
+    return _hours(m / 60) if m is not None else "n/a"
+
+
 def sla_performance(db: Session, p: Params) -> Report:
+    from ..services import sla as sla_service
+
+    s = sla_service.summary(db, p.tenant_id, p.since, p.until)
     by_sev = _rows(db, """
         SELECT COALESCE(severity, 'not analysed') AS sev, count(*) AS n,
                percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM resolved_at - created_at)) / 3600 AS median,
@@ -438,23 +445,52 @@ def sla_performance(db: Session, p: Params) -> Report:
                max(extract(epoch FROM resolved_at - created_at)) / 3600 AS worst
         FROM incidents WHERE tenant_id = :t AND resolved_at >= :since AND resolved_at < :until AND resolved_at >= created_at
         GROUP BY 1 ORDER BY 2 DESC""", p.sql())
-    open_age = _rows(db, """
-        SELECT title, severity, created_at, extract(epoch FROM now() - created_at) / 3600 AS age
-        FROM incidents WHERE tenant_id = :t AND status <> 'resolved' AND created_at < :until
-        ORDER BY created_at LIMIT 50""", p.sql())
+    counts = s["sla_status_counts"]
+    if s["configured_slas"]:
+        compliance = Section(heading="SLA compliance", figures=[
+            ("Pipelines with an SLA", str(s["configured_slas"])),
+            ("SLA compliance", f"{s['sla_compliance_pct']}%" if s["sla_compliance_pct"] is not None else "n/a"),
+            ("Breached", str(counts["breached"])), ("Met", str(counts["met"])),
+            ("Still open: at risk / on track", f"{counts['at_risk']} / {counts['on_track']}"),
+            ("Failure time unknown", str(counts["unknown"]))],
+            paragraphs=[s["definitions"]["status"], s["definitions"]["deadline"]])
+    else:
+        compliance = Section(heading="SLA compliance", notice=(
+            "Not measured. No SLA is configured for any pipeline yet, so breaches and compliance cannot be calculated. "
+            "Configure SLAs under SLA & Business Impact. Detection, recovery and repeat-failure figures below do not need an SLA."))
     sections = [
-        Section(heading="SLA compliance", notice=(
-            "Not measured. No SLA targets are configured in CrossSight yet, and it does not record when a job failed or "
-            "when its data was recovered, so breaches and compliance cannot be calculated. SLA configuration is a later "
-            "phase. The tables below are the closest real measures available and are not SLA figures.")),
+        compliance,
+        Section(heading="Detection and recovery", figures=[
+            ("MTTD (mean / median)", f"{_mins(s['mttd']['mean_minutes'])} / {_mins(s['mttd']['median_minutes'])}"),
+            ("Incidents measured for MTTD", str(s["mttd"]["n"])),
+            ("MTTR (mean / median)", f"{_mins(s['mttr']['mean_minutes'])} / {_mins(s['mttr']['median_minutes'])}"),
+            ("Incidents measured for MTTR", str(s["mttr"]["n"])),
+            ("MTTR using resolved time (no recovery time recorded)", str(s["mttr"]["using_resolved_time"])),
+            ("Incidents with no known failure time", str(s["incidents_without_failure_time"])),
+            ("Repeat failures", f"{s['repeat_failures']['n']} ({s['repeat_failures']['rate_pct'] or 0}%)")],
+            paragraphs=[s["definitions"]["failure_time"], s["definitions"]["mttd"], s["definitions"]["mttr"],
+                        s["definitions"]["repeat"]]),
+        Section(heading="SLA breaches", tables=[Table(
+            columns=["Pipeline", "Criticality", "Business owner", "Failed", "Deadline", "Recovered", "Late by", "Incident"],
+            rows=[[b["pipeline"], b["criticality"], b["business_owner"], p.local(b["failed_at"]), p.local(b["deadline"]),
+                   p.local(b["recovered_at"]) or "not yet", _mins(b["minutes_late"]), b["title"]] for b in s["breaches"]],
+            empty="No SLA breaches in this period." if s["configured_slas"] else "No SLA configured.")]),
+        Section(heading="By pipeline", tables=[Table(
+            columns=["Pipeline", "Platform", "SLA", "Incidents", "Breached", "Compliance", "MTTD", "MTTR", "Repeat failures"],
+            rows=[[x["pipeline"], x["platform"], x["criticality"] or "none", x["incidents"], x["breached"],
+                   f"{x['compliance_pct']}%" if x["compliance_pct"] is not None else "n/a",
+                   _mins(x["mttd_minutes"]), _mins(x["mttr_minutes"]), x["repeat_failures"]] for x in s["pipelines"]],
+            empty="No incidents named a pipeline in this period.")]),
+        Section(heading="Open incidents on SLA pipelines (now)", tables=[Table(
+            columns=["Pipeline", "Criticality", "Status", "Deadline", "Escalations due", "Incident"],
+            rows=[[x["pipeline"], x["criticality"], _label(x["status"]), p.local(x["deadline"]),
+                   "; ".join(f"L{e['level']} {e['notify']}" for e in x["escalations_due"]), x["title"]]
+                  for x in s["open_on_sla_pipelines"]],
+            empty="No open incidents on pipelines with an SLA.")]),
         Section(heading="Time to resolve by severity (logged to resolved)", tables=[Table(
             columns=["Severity", "Resolved incidents", "Median", "p90", "Longest"],
             rows=[[r["sev"], r["n"], _hours(r["median"]), _hours(r["p90"]), _hours(r["worst"])] for r in by_sev],
             empty="No incidents were resolved in this period.")]),
-        Section(heading="Oldest open incidents", tables=[Table(
-            columns=["Logged", "Incident", "Severity", "Open for"],
-            rows=[[p.local(r["created_at"]), r["title"], r["severity"] or "not analysed", _hours(r["age"])] for r in open_age],
-            empty="No open incidents.")]),
     ]
     return _report(p, "sla_performance", "SLA performance report", p.tenant_name, sections, [RESOLUTION_NOTE])
 
@@ -548,8 +584,8 @@ REPORT_TYPES: dict[str, ReportType] = {r.key: r for r in [
     ReportType("monthly_platform_health", "Monthly platform health", "One month compared with the previous one, by platform and category.", "month", monthly_platform_health,
                "Covers failures only: job success rate and freshness need successful-run data."),
     ReportType("recurring_failures", "Recurring failures", "Failures that happened more than once, with occurrences and known fixes.", "range", recurring_failures),
-    ReportType("sla_performance", "SLA performance", "Time to resolve and oldest open incidents.", "range", sla_performance,
-               "No SLA targets exist yet, so compliance and breaches are not measured."),
+    ReportType("sla_performance", "SLA performance", "SLA compliance and breaches, MTTD, MTTR and repeat failures by pipeline.", "range", sla_performance,
+               "Compliance and breaches cover only pipelines with an SLA configured."),
     ReportType("root_cause_analysis", "Root cause analysis", "Root causes by category and evidence status, and top error codes.", "range", root_cause_analysis),
     ReportType("remediation_effectiveness", "Remediation effectiveness", "Whether resolved failures came back.", "range", remediation_effectiveness,
                "Judged by recurrence only; remediation tasks are not tracked yet."),

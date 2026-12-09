@@ -15,27 +15,24 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..security.deps import AuthContext, require
 from ..security.rbac import Perm
+from ..services import sla as sla_service
 from ..services.pricing import PRICES_CHECKED, estimate_usd, price_table
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
+SLA_NOT_CONFIGURED = {
+    "metric": "SLA breaches and SLA compliance",
+    "reason": "No SLA is configured yet. Add one per pipeline under SLA & Business Impact.",
+}
+
 NOT_AVAILABLE = [
-    {
-        "metric": "SLA breaches and SLA compliance",
-        "reason": "No SLA targets are defined yet. Needs SLA configuration per pipeline (planned later phase).",
-    },
-    {
-        "metric": "Mean time to recovery (from failure to recovery)",
-        "reason": "CrossSight knows when an incident was logged and when it was marked resolved, not when the job "
-                  "failed or when the data was recovered. The resolution-time figure here measures the former only.",
-    },
     {
         "metric": "Pipeline run success rate",
         "reason": "Only failed runs reach CrossSight. Successful runs and run schedules are not ingested yet.",
     },
     {
-        "metric": "Business impact (late reports, affected users, cost of downtime)",
-        "reason": "No mapping from pipelines to business services or consumers exists yet.",
+        "metric": "Business impact in money (cost of downtime, revenue at risk)",
+        "reason": "SLAs record the business owner and the service that depends on each pipeline, not costs.",
     },
 ]
 
@@ -184,10 +181,26 @@ def overview(
         **p,
     )
 
+    s = sla_service.summary(db, ctx.tenant_id, since, until, until)
+    sla_block = {
+        "configured_slas": s["configured_slas"],
+        "compliance_pct": s["sla_compliance_pct"],
+        "status_counts": s["sla_status_counts"],
+        "breached_open_now": sum(1 for x in s["open_on_sla_pipelines"] if x["status"] == "breached"),
+        "at_risk_now": sum(1 for x in s["open_on_sla_pipelines"] if x["status"] == "at_risk"),
+        "mttd": s["mttd"],
+        "mttr": s["mttr"],
+        "repeat_failures": s["repeat_failures"],
+        "incidents_without_failure_time": s["incidents_without_failure_time"],
+        "definitions": s["definitions"],
+    }
+    not_available = ([SLA_NOT_CONFIGURED] if not s["configured_slas"] else []) + NOT_AVAILABLE
+
     return {
         "tenant_id": str(ctx.tenant_id),
         "window": {"days": days, "since": since, "until": until},
         "totals": totals,
+        "sla": sla_block,
         "recurring": recurring,
         "resolution_time": {
             **resolution,
@@ -206,7 +219,7 @@ def overview(
         "daily": daily,
         "top_repeating_failures": top_failures,
         "top_objects": top_objects,
-        "not_available": NOT_AVAILABLE,
+        "not_available": not_available,
     }
 
 

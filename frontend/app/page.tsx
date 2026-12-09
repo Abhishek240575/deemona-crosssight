@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DailyBars, HBars } from "@/components/Charts";
-import { fmtHours, int, PeriodPicker, usd } from "@/components/Period";
+import { fmtHours, fmtMinutes, int, PeriodPicker, usd } from "@/components/Period";
 import { useSession } from "@/components/Session";
 import { AIUsage, api, label, Overview } from "@/lib/api";
 import { can } from "@/lib/auth";
@@ -82,6 +82,16 @@ export default function OverviewPage() {
               v={int(data.analyses.total)}
               s={`${int(data.analyses.succeeded)} succeeded · ${int(data.analyses.failed)} failed`}
             />
+            {data.sla.configured_slas > 0 ? (
+              <Tile
+                k="SLA compliance"
+                v={data.sla.compliance_pct === null ? "—" : `${data.sla.compliance_pct}%`}
+                s={<Link href="/sla">{`${int(data.sla.breached_open_now)} breached and open · ${int(data.sla.at_risk_now)} at risk`}</Link>}
+              />
+            ) : (
+              <Tile k="SLA compliance" v="—" s={<Link href="/sla">no SLA configured</Link>} />
+            )}
+            <Tile k="MTTR" v={fmtMinutes(data.sla.mttr.mean_minutes)} s={`failure to recovery · ${data.sla.mttr.n} incidents`} />
             <Tile k="Need attention" v={int(t.analysis_failed_now + t.not_analysed_now)} s={`${t.analysis_failed_now} analysis failed · ${t.not_analysed_now} not analysed`} />
             {showUsage && usage && (
               <Tile
