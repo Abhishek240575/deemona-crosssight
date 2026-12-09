@@ -278,6 +278,7 @@ class AuthConfigOut(BaseModel):
     local_login: bool
     sso_enabled: bool
     sso_label: str
+    sso_by_email: bool = False  # tenant providers exist: ask for the work e-mail to pick one
 
 
 class AuditOut(BaseModel):

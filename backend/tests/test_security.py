@@ -393,7 +393,8 @@ def test_sso_signs_in_provisioned_users_only(client, idp):
 
 def test_sso_disabled_by_default(client):
     assert client.get("/api/auth/config").json()["sso_enabled"] is False
-    assert client.get("/api/auth/oidc/login", follow_redirects=False).status_code == 404
+    r = client.get("/api/auth/oidc/login", follow_redirects=False)
+    assert r.status_code == 302 and "/login?error=" in r.headers["location"]
 
 
 # --- Bootstrap and migrations -------------------------------------------------------------------

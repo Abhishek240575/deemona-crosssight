@@ -117,23 +117,54 @@ bar, and add its Tenant Administrator, who then adds everyone else.
   `new-key,old-key`, re-save each connector's password, then drop the old key. Render's free
   Postgres stores data on encrypted disks; incident logs are not encrypted by CrossSight itself.
 
-### Single sign-on (optional)
+### Single sign-on with Okta or Microsoft Entra ID (per customer)
 
-CrossSight works with any OpenID Connect provider: Microsoft Entra ID, Google Workspace, Okta,
-Auth0, Keycloak and others. Choosing one is up to you (some charge per user). Once chosen:
+Each tenant connects its own identity provider in **Administration > Single sign-on**. Users type
+their work e-mail on the sign-in page and are sent to their organisation's provider by e-mail domain.
+Nothing here costs extra in CrossSight; the customer's Okta or Entra licence covers their side.
 
-1. Register a "web application" with the provider. Redirect URI:
-   `https://crosssight-api-....onrender.com/api/auth/oidc/callback` (your API's address).
-2. Add to **crosssight-api > Environment**: `CROSSSIGHT_OIDC_ISSUER` (for example
-   `https://login.microsoftonline.com/<tenant-id>/v2.0` or `https://accounts.google.com`),
-   `CROSSSIGHT_OIDC_CLIENT_ID`, `CROSSSIGHT_OIDC_CLIENT_SECRET`, `CROSSSIGHT_OIDC_REDIRECT_URI` (the
-   URI above) and optionally `CROSSSIGHT_OIDC_DISPLAY_NAME` (button text, e.g. "Sign in with
-   Microsoft").
-3. Add users in **Administration** with their work e-mail (leave the password blank for SSO-only
-   users). People who are not added cannot sign in, even with a valid company account.
+Prerequisites on the API service: `CROSSSIGHT_ENCRYPTION_KEY` (the client secret is stored
+encrypted with it) and `CROSSSIGHT_OIDC_REDIRECT_URI` set to
+`https://crosssight-api-....onrender.com/api/auth/oidc/callback`. If the redirect URI is not set,
+CrossSight derives it from the request. The settings panel shows the exact value to register.
 
-Set `CROSSSIGHT_LOCAL_LOGIN_ENABLED=false` to allow SSO only (keep one Super Administrator who can
-sign in through SSO first).
+**Okta** (done by the customer's Okta administrator)
+1. Applications > Create App Integration > OIDC > Web Application. Grant type: Authorization Code.
+   Sign-in redirect URI: the redirect URI above.
+2. Assign the people or groups who should use CrossSight.
+3. Add a `groups` claim to the ID token. In the app's Sign On tab (org authorization server) use a filter
+   such as "Starts with CrossSight". On a custom authorization server, add a claim named `groups`
+   of type Groups in Security > API > Authorization Servers > Claims.
+4. In CrossSight: provider Okta, issuer `https://<org>.okta.com` (org server) or
+   `https://<org>.okta.com/oauth2/default` (custom server), client id, client secret, e-mail
+   domains, and map groups such as `CrossSight-Analysts` to roles.
+
+**Microsoft Entra ID** (done by the customer's Entra administrator)
+1. App registrations > New registration, single tenant. Redirect URI (Web): the redirect URI above.
+2. Certificates & secrets > New client secret. Note its expiry, because sign-in stops when it expires.
+3. Token configuration > Add groups claim > Security groups, ID token. Entra sends group
+   **object ids**, so map those ids to roles. A user in more than 200 groups gets no groups in the
+   token and is refused with a clear message. For such users, use App roles and set the groups claim
+   to `roles`.
+4. In CrossSight: provider Microsoft Entra ID, issuer
+   `https://login.microsoftonline.com/<directory (tenant) id>/v2.0` (the `/common` and
+   `/organizations` endpoints are refused), client id, client secret, e-mail domains, role mapping.
+5. Multi-factor authentication with Microsoft Authenticator is set up in Entra (Conditional Access or
+   security defaults). CrossSight trusts the result and never sees the second factor.
+
+**How roles work.** With a role mapping, every SSO sign-in sets the user's role from their groups.
+The most privileged mapped role wins, and earlier sessions are revoked when the role changes. Users
+in no mapped group are refused. Super Administrator is never granted or changed through SSO. With no
+mapping, roles are managed in Administration. "Create accounts on first sign-in" creates users who
+are in a mapped group and whose e-mail domain matches. Otherwise an administrator adds users first.
+"SSO only" refuses password sign-in for the tenant's users, except Super Administrators, who can
+always use a password as a break-glass account. A tenant's provider can only sign in that tenant's
+users. **Test connection** checks the issuer's discovery document. Only a real sign-in proves the
+client id and secret.
+
+A platform-wide provider can still be set with `CROSSSIGHT_OIDC_ISSUER`, `CROSSSIGHT_OIDC_CLIENT_ID`,
+`CROSSSIGHT_OIDC_CLIENT_SECRET` and `CROSSSIGHT_OIDC_REDIRECT_URI`. It is used for e-mail domains that
+have no tenant provider. `CROSSSIGHT_LOCAL_LOGIN_ENABLED=false` turns off passwords for everyone.
 
 ## Dashboards
 

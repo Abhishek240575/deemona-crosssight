@@ -322,7 +322,27 @@ export type Intelligence = {
   notes: string[];
 };
 
-export type AuthConfig = { local_login: boolean; sso_enabled: boolean; sso_label: string };
+export type AuthConfig = { local_login: boolean; sso_enabled: boolean; sso_label: string; sso_by_email: boolean };
+
+export type SsoSettings =
+  | { configured: false; redirect_uri: string }
+  | {
+      configured: true;
+      redirect_uri: string;
+      provider: "okta" | "entra" | "oidc";
+      display_name: string;
+      issuer: string;
+      client_id: string;
+      client_secret_set: boolean;
+      scopes: string;
+      email_domains: string[];
+      groups_claim: string;
+      role_mapping: Record<string, string>;
+      auto_provision: boolean;
+      sso_only: boolean;
+      enabled: boolean;
+      updated_at: string;
+    };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
@@ -527,7 +547,11 @@ export const api = {
   logout: () => request<void>(`/api/auth/logout`, { method: "POST" }),
   changePassword: (current_password: string, new_password: string) =>
     request<void>(`/api/auth/password`, json({ current_password, new_password })),
-  ssoLoginUrl: () => `${API_URL}/api/auth/oidc/login`,
+  ssoLoginUrl: (email?: string) => `${API_URL}/api/auth/oidc/login${email ? `?${new URLSearchParams({ email })}` : ""}`,
+  getSso: () => request<SsoSettings>(`/api/admin/sso`),
+  putSso: (body: Record<string, unknown>) => request<SsoSettings>(`/api/admin/sso`, json(body, "PUT")),
+  deleteSso: () => request<void>(`/api/admin/sso`, { method: "DELETE" }),
+  testSso: () => request<{ ok: boolean; error: string | null }>(`/api/admin/sso/test`, { method: "POST" }),
 
   listTenants: () => request<Tenant[]>(`/api/admin/tenants`),
   createTenant: (body: { name: string; slug: string }) => request<Tenant>(`/api/admin/tenants`, json(body)),

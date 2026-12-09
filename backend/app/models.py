@@ -272,3 +272,29 @@ class PipelineSLA(Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "platform", "pipeline_name", name="uq_pipeline_slas_tenant_pipeline"),
     )
+
+
+class TenantSSO(Base):
+    """A tenant's own OpenID Connect identity provider (Okta, Microsoft Entra ID or another
+    standard provider). The client secret is stored encrypted (app/security/crypto.py) and is never
+    returned by the API. Users are routed to their tenant's provider by e-mail domain."""
+
+    __tablename__ = "tenant_sso"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), unique=True)
+    provider: Mapped[str] = mapped_column(String(20))  # okta | entra | oidc
+    display_name: Mapped[str] = mapped_column(String(100), default="Single sign-on")
+    issuer: Mapped[str] = mapped_column(String(500))
+    client_id: Mapped[str] = mapped_column(String(300))
+    client_secret_ciphertext: Mapped[str] = mapped_column(Text)
+    scopes: Mapped[str] = mapped_column(String(300), default="openid email profile")
+    email_domains: Mapped[list] = mapped_column(JsonType, default=list)  # lower-case, e.g. ["acme.com"]
+    groups_claim: Mapped[str] = mapped_column(String(100), default="groups")
+    # {"<group name or object id>": "<role>"}; empty means roles are managed in CrossSight only.
+    role_mapping: Mapped[dict] = mapped_column(JsonType, default=dict)
+    auto_provision: Mapped[bool] = mapped_column(Boolean, default=False)
+    sso_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
