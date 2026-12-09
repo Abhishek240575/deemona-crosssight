@@ -167,6 +167,9 @@ export default function AdminPage() {
     <>
       <h1>Administration</h1>
       <p className="muted">Signed in as {me?.user.email} ({me?.role_label}).</p>
+      {can(me, "usage:read") && (
+        <div className="panel"><a href="/admin/ai-usage">AI usage and cost dashboard →</a> <span className="muted">Claude tokens and estimated cost, per model and per tenant.</span></div>
+      )}
       {can(me, "users:read") && <Users />}
       {can(me, "tenants:manage") && <Tenants />}
       <MyPassword />

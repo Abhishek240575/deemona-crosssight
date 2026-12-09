@@ -31,6 +31,9 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000"
 
+    # JSON price overrides for the AI cost estimate, see app/services/pricing.py.
+    ai_prices: str = ""
+
     # --- Authentication -------------------------------------------------------------------
     # Signs access tokens. Set a long random value in every real deployment; when it is empty
     # a random key is generated at start-up, so every restart signs everyone out.

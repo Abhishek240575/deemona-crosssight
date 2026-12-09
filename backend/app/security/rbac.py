@@ -35,6 +35,7 @@ class Perm(StrEnum):
     USERS_READ = "users:read"
     USERS_MANAGE = "users:manage"
     AUDIT_READ = "audit:read"
+    USAGE_READ = "usage:read"  # AI usage and cost dashboard
     TENANTS_MANAGE = "tenants:manage"  # create tenants, act across tenants
 
 
@@ -56,7 +57,9 @@ PERMISSIONS: dict[Role, frozenset[Perm]] = {
             Perm.CONNECTORS_READ, Perm.CONNECTORS_USE,
         }
     ),
-    Role.AUDITOR: frozenset({Perm.INCIDENTS_READ, Perm.CONNECTORS_READ, Perm.USERS_READ, Perm.AUDIT_READ}),
+    Role.AUDITOR: frozenset(
+        {Perm.INCIDENTS_READ, Perm.CONNECTORS_READ, Perm.USERS_READ, Perm.AUDIT_READ, Perm.USAGE_READ}
+    ),
 }
 
 

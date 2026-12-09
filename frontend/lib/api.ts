@@ -159,6 +159,66 @@ export type AuditEntry = {
   created_at: string;
 };
 
+export type Count = { key: string; count: number };
+
+export type Overview = {
+  window: { days: number; since: string; until: string };
+  totals: {
+    all_time: number;
+    created_in_window: number;
+    open_now: number;
+    open_critical_high: number;
+    resolved_in_window: number;
+    analysis_failed_now: number;
+    not_analysed_now: number;
+  };
+  recurring: { incidents_with_fingerprint: number; incidents_in_repeating_failures: number };
+  resolution_time: { n: number; median_hours: number | null; p90_hours: number | null; definition: string };
+  analyses: { total: number; succeeded: number; failed: number };
+  evidence_status: { evidence_status: string | null; count: number }[];
+  by_status: Count[];
+  by_severity: Count[];
+  by_category: Count[];
+  by_platform: Count[];
+  by_source: Count[];
+  daily: { day: string; created: number; resolved: number }[];
+  top_repeating_failures: {
+    fingerprint: string;
+    count: number;
+    last_seen: string;
+    latest_title: string;
+    latest_incident_id: string;
+    error_code: string | null;
+    has_known_fix: boolean;
+  }[];
+  top_objects: { object: string; platform: string; count: number; open: number }[];
+  not_available: { metric: string; reason: string }[];
+};
+
+export type UsageAgg = {
+  calls: number;
+  succeeded?: number;
+  calls_without_usage?: number;
+  unpriced_calls?: number;
+  input_tokens: number;
+  output_tokens: number;
+  estimated_cost_usd: number;
+};
+
+export type AIUsage = {
+  scope: "tenant" | "all_tenants";
+  window: { days: number; since: string; until: string };
+  totals: UsageAgg & {
+    incidents_analysed: number;
+    avg_cost_per_call_usd: number | null;
+    avg_cost_per_incident_usd: number | null;
+  };
+  by_model: (UsageAgg & { model: string })[];
+  by_tenant: (UsageAgg & { tenant_id: string; tenant_name: string })[];
+  daily: (UsageAgg & { day: string })[];
+  pricing: { checked: string; currency: string; unit: string; models: Record<string, { input: number; output: number }>; note: string };
+};
+
 export type AuthConfig = { local_login: boolean; sso_enabled: boolean; sso_label: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -235,6 +295,9 @@ export const api = {
   updateUser: (id: string, body: { full_name?: string; role?: string; is_active?: boolean }) =>
     request<User>(`/api/admin/users/${id}`, json(body, "PATCH")),
   setUserPassword: (id: string, password: string) => request<void>(`/api/admin/users/${id}/password`, json({ password })),
+  overview: (days: number) => request<Overview>(`/api/dashboard/overview?days=${days}`),
+  aiUsage: (days: number, allTenants: boolean) =>
+    request<AIUsage>(`/api/dashboard/ai-usage?days=${days}${allTenants ? "&all_tenants=true" : ""}`),
   listAudit: (params: Record<string, string>) =>
     request<{ items: AuditEntry[]; total: number }>(`/api/audit-logs?${new URLSearchParams(params)}`),
 };

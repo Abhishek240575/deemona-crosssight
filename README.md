@@ -48,7 +48,8 @@ example `IICS_PROD_PASSWORD`). The password is never returned by the API.
 ## Architecture
 
 ```
-frontend/   Next.js app: incident list, log upload, investigation view, IICS connectors
+frontend/   Next.js app: 12-section shell, Overview KPIs, incidents, log upload, investigation view,
+            integrations (IICS connectors), administration, AI usage and cost, audit log
 backend/    FastAPI + SQLAlchemy + PostgreSQL
   app/parsing/     parser.py (layouts, facts, external codes), triage.py (primary error, category, fingerprint, evidence)
   app/analysis/    schema.py (the analysis contract), prompt.py, analyzer.py (Claude call + citation checks)

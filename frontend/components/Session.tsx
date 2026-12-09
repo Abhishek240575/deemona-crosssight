@@ -1,10 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, Tenant } from "@/lib/api";
-import { can, clearSession, getTenantOverride, getToken, goToLogin, Me, setTenantOverride } from "@/lib/auth";
+import { getTenantOverride, getToken, goToLogin, Me, setTenantOverride } from "@/lib/auth";
 
 const PUBLIC = ["/login", "/auth/callback"];
 
@@ -48,7 +47,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   return <SessionContext.Provider value={{ me, refresh }}>{children}</SessionContext.Provider>;
 }
 
-function TenantSwitcher({ me }: { me: Me }) {
+export function TenantSwitcher({ me }: { me: Me }) {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   useEffect(() => {
     api.listTenants().then(setTenants).catch(() => setTenants([]));
@@ -73,42 +72,3 @@ function TenantSwitcher({ me }: { me: Me }) {
   );
 }
 
-export function TopNav() {
-  const { me } = useSession();
-  if (!me) {
-    return (
-      <header className="top">
-        <span className="brand">CrossSight</span>
-      </header>
-    );
-  }
-  return (
-    <header className="top">
-      <Link href="/" className="brand">CrossSight</Link>
-      <Link href="/">Incidents</Link>
-      {can(me, "incidents:create") && <Link href="/new">Investigate a log</Link>}
-      <Link href="/connectors">IICS connectors</Link>
-      {can(me, "users:read") && <Link href="/admin">Administration</Link>}
-      {can(me, "audit:read") && <Link href="/audit">Audit log</Link>}
-      <span style={{ flex: 1 }} />
-      {can(me, "tenants:manage") ? <TenantSwitcher me={me} /> : <span className="muted-dark">{me.tenant.name}</span>}
-      <span className="muted-dark" title={me.user.email}>
-        {me.user.full_name || me.user.email} · {me.role_label}
-      </span>
-      <button
-        className="link"
-        onClick={async () => {
-          try {
-            await api.logout();
-          } catch {
-            /* signing out locally is what matters */
-          }
-          clearSession();
-          window.location.assign("/login");
-        }}
-      >
-        Sign out
-      </button>
-    </header>
-  );
-}

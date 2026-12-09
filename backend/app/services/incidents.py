@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..analysis.analyzer import AnalysisError, ModelCall, analyze
 from ..analysis.prompt import build_user_message
 from ..config import get_settings
-from ..models import Analysis, Incident, LogEventRow
+from ..models import AIUsageEvent, Analysis, Incident, LogEventRow
 from ..parsing.base import LogEvent, ParsedLog, Platform
 from ..parsing.parser import parse_log
 from ..parsing.triage import fingerprint, preliminary_category, select_evidence, select_primary_error
@@ -186,6 +186,18 @@ def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = N
         incident.category = outcome.result.category
         incident.analysis_error = None
     db.add(analysis)
+    db.flush()
+    db.add(
+        AIUsageEvent(
+            tenant_id=incident.tenant_id,
+            incident_id=incident.id,
+            analysis_id=analysis.id,
+            model=analysis.model,
+            status=analysis.status,
+            input_tokens=analysis.input_tokens,
+            output_tokens=analysis.output_tokens,
+        )
+    )
     db.commit()
     db.refresh(analysis)
     return analysis

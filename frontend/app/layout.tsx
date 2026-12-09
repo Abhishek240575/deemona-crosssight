@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { SessionProvider, TopNav } from "@/components/Session";
+import { SessionProvider } from "@/components/Session";
+import { AppShell } from "@/components/Shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,8 +13,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <SessionProvider>
-          <TopNav />
-          <main>{children}</main>
+          <AppShell>{children}</AppShell>
         </SessionProvider>
       </body>
     </html>
