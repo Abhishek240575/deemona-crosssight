@@ -165,6 +165,14 @@ class Incident(Base):
     resolution_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # Service timeline for SLA, MTTD and MTTR, recorded by an engineer. When `failed_at` is empty the
+    # failure time is read from the source (IICS activity end time, or the primary error's log
+    # timestamp); see app/services/sla.py. `recovered_at` is when the data was delivered again.
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recovered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Latest Claude explanation of business impact: {"text", "model", "generated_at", "facts"}.
+    impact_explanation: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -232,3 +240,35 @@ class AIUsageEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     __table_args__ = (Index("ix_ai_usage_tenant_created", "tenant_id", "created_at"),)
+
+
+class PipelineSLA(Base):
+    """A customer's service level for one pipeline (a workflow, session or IICS task as named in
+    incident logs). Breach, risk and escalation are computed from it deterministically in
+    app/services/sla.py; nothing here is inferred by AI."""
+
+    __tablename__ = "pipeline_slas"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(20))
+    pipeline_name: Mapped[str] = mapped_column(String(300))
+    criticality: Mapped[str] = mapped_column(String(20), default="medium")  # critical|high|medium|low
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")  # IANA name; window and deadline are local
+    window_start: Mapped[str | None] = mapped_column(String(5), nullable=True)  # "HH:MM"
+    window_end: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    deadline: Mapped[str] = mapped_column(String(5))  # data must be available by "HH:MM"
+    at_risk_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    business_owner: Mapped[str] = mapped_column(String(200), default="")
+    business_owner_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    business_service: Mapped[str] = mapped_column(String(500), default="")  # what depends on the data
+    # [{"trigger": "minutes_after_failure"|"minutes_before_deadline"|"on_breach", "minutes": int, "notify": str}]
+    escalation_rules: Mapped[list] = mapped_column(JsonType, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "platform", "pipeline_name", name="uq_pipeline_slas_tenant_pipeline"),
+    )

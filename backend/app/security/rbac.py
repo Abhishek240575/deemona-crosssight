@@ -34,6 +34,7 @@ class Perm(StrEnum):
     CONNECTORS_MANAGE = "connectors:manage"  # create, delete, set credentials
     USERS_READ = "users:read"
     USERS_MANAGE = "users:manage"
+    SLA_MANAGE = "sla:manage"  # configure pipeline SLAs, owners and escalation rules
     AUDIT_READ = "audit:read"
     USAGE_READ = "usage:read"  # AI usage and cost dashboard
     TENANTS_MANAGE = "tenants:manage"  # create tenants, act across tenants
@@ -48,7 +49,7 @@ PERMISSIONS: dict[Role, frozenset[Perm]] = {
     Role.ANALYST: frozenset(
         {
             Perm.INCIDENTS_READ, Perm.INCIDENTS_CREATE, Perm.INCIDENTS_ANALYZE, Perm.INCIDENTS_RESOLVE,
-            Perm.CONNECTORS_READ, Perm.CONNECTORS_USE, Perm.CONNECTORS_MANAGE,
+            Perm.CONNECTORS_READ, Perm.CONNECTORS_USE, Perm.CONNECTORS_MANAGE, Perm.SLA_MANAGE,
         }
     ),
     Role.OPERATOR: frozenset(

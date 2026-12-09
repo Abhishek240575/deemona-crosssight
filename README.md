@@ -37,6 +37,22 @@ for now.
    error-code trends, and open incidents whose log does not prove the cause. CrossSight only sees
    failed runs, so pipeline success rates are not shown.
 
+## SLA & Business Impact
+
+Each tenant configures an SLA per pipeline (the workflow, or session / IICS task, named in incident logs):
+criticality, time zone, expected execution window, SLA deadline, at-risk margin, business owner, what depends
+on the data, and escalation rules (minutes after failure, minutes before deadline, on breach). Users with
+`sla:manage` (Tenant Administrator, Data Engineering Analyst) edit them; every change is audited.
+
+Everything is calculated deterministically in `backend/app/services/sla.py`, whose docstring defines each
+figure: failure time (recorded by an engineer, else the IICS activity end time, else the primary error's log
+timestamp read in the SLA time zone), SLA deadline of the failed run (handles windows that cross midnight),
+status (met, breached, at risk, on track, unknown), MTTD, MTTR, repeat failures (same fingerprint on the same
+pipeline within 30 days) and which escalations are due. CrossSight lists due escalations; it does not send
+anything. Engineers can record the real failure and data-recovery times on an incident. Claude is used only to
+explain the business impact in plain words, on request, from the calculated facts; that call is recorded in the
+AI usage ledger as `impact_explanation`.
+
 ## Platform support and its limits
 
 | Source | How | Notes |
@@ -55,7 +71,7 @@ example `IICS_PROD_PASSWORD`). The password is never returned by the API.
 ```
 frontend/   Next.js app: 12-section shell, Overview KPIs, incidents, log upload, investigation view,
             investigations list, pipelines, incident intelligence, reports, integrations (IICS connectors),
-            administration, AI usage and cost, audit log. SLA & Business Impact, Remediation and
+            administration, AI usage and cost, audit log, SLA & Business Impact. Remediation and
             AI Assistant are marked "later" and show what they will do; they are not built yet.
 backend/    FastAPI + SQLAlchemy + PostgreSQL
   app/parsing/     parser.py (layouts, facts, external codes), triage.py (primary error, category, fingerprint, evidence)

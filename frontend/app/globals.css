@@ -129,3 +129,12 @@ nav.side a.active { background: #eef2ff; color: var(--accent); font-weight: 600;
 .seg button.on { background: var(--accent); color: #fff; }
 .note { font-size: 12px; color: var(--muted); }
 header.top .badge { background: #1f2937; color: #e5e7eb; border-color: #374151; }
+
+/* SLA status */
+.sla-breached { background: var(--critical); color: #fff; border-color: var(--critical); }
+.sla-at_risk { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+.sla-on_track { background: #e0f2fe; color: #075985; border-color: #bae6fd; }
+.sla-met { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+.sla-unknown { background: #f3f4f6; color: var(--muted); }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; }
+.form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }

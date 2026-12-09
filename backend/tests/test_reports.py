@@ -49,7 +49,7 @@ def data(client, fixture_text):
 def test_catalogue(client):
     r = client.get("/api/reports").json()
     assert [t["key"] for t in r] == TYPES
-    assert "No SLA targets" in next(t for t in r if t["key"] == "sla_performance")["limitations"]
+    assert "SLA configured" in next(t for t in r if t["key"] == "sla_performance")["limitations"]
 
 
 @pytest.mark.parametrize("kind", TYPES)
@@ -107,7 +107,7 @@ def test_investigation_report(client, data):
     assert report(client, "investigation").status_code == 422
 
 
-def test_sla_report_says_it_cannot_measure_sla(client, data):
+def test_sla_report_without_slas_says_compliance_not_measured(client, data):
     r = report(client, "sla_performance").json()
     assert next(s for s in r["sections"] if s["heading"] == "SLA compliance")["notice"].startswith("Not measured")
     assert table(r, "Time to resolve by severity (logged to resolved)")["rows"][0][1] == 1
