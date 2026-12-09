@@ -4,7 +4,9 @@
 
 databases:
   - name: crosssight-db
-    plan: 0.1c-256mb          # ~$6/month; use `free` only to try it out (free databases are time-limited)
+    # Free trial plan: 1 GB, no backups, and it EXPIRES 30 days after creation (14-day grace to
+    # upgrade, then Render deletes it and its data). For real use: 0.1c-256mb (~$6/month).
+    plan: free
     postgresMajorVersion: "16"
     databaseName: crosssight
     user: crosssight
@@ -14,7 +16,9 @@ services:
     name: crosssight-api
     runtime: python
     rootDir: backend
-    plan: 0.5c-512mb          # ~$7/month. A free instance sleeps when idle and can drop analyses in progress.
+    # Free trial plan: sleeps after 15 minutes without requests; the next request takes ~1 minute.
+    # For real use: 0.5c-512mb (~$7/month).
+    plan: free
     buildCommand: pip install .
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
@@ -41,7 +45,8 @@ services:
     name: crosssight-web
     runtime: node
     rootDir: frontend
-    plan: 0.5c-512mb          # ~$7/month; `free` works too but sleeps when idle (slow first load)
+    # Free trial plan: sleeps after 15 minutes without requests. For real use: 0.5c-512mb (~$7/month).
+    plan: free
     buildCommand: npm ci && npm run build && cp -r .next/static .next/standalone/.next/static
     startCommand: node .next/standalone/server.js
     envVars:
