@@ -149,14 +149,29 @@ class ConnectorOut(BaseModel):
     credential_source: Literal["encrypted", "environment"]
     enabled: bool
     created_at: datetime
+    auto_import: bool = False
+    poll_interval_minutes: int = 10
+    auto_import_since: datetime | None = None
+    next_poll_at: datetime | None = None
+    last_polled_at: datetime | None = None
+    last_poll_error: str | None = None
+    last_poll_imported: int = 0
 
     @classmethod
     def from_row(cls, c: Any) -> "ConnectorOut":
         return cls(
             id=c.id, name=c.name, platform=c.platform, config=c.config, secret_env=c.secret_env,
             credential_source="encrypted" if c.secret_ciphertext else "environment",
-            enabled=c.enabled, created_at=c.created_at,
+            enabled=c.enabled, created_at=c.created_at, auto_import=bool(c.auto_import),
+            poll_interval_minutes=c.poll_interval_minutes or 10, auto_import_since=c.auto_import_since,
+            next_poll_at=c.next_poll_at, last_polled_at=c.last_polled_at, last_poll_error=c.last_poll_error,
+            last_poll_imported=c.last_poll_imported or 0,
         )
+
+
+class AutoImportIn(BaseModel):
+    enabled: bool
+    interval_minutes: int = Field(10, ge=5, le=1440)
 
 
 class ActivityOut(BaseModel):

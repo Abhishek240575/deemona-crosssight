@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     # Runs queued investigations inside the API process. Turn off only to run them elsewhere.
     ingest_worker_enabled: bool = True
     ingest_worker_poll_seconds: int = 15
+    # IICS automatic import: activity log entries read per poll (newest first).
+    iics_poll_rows: int = 200
 
     # JSON price overrides for the AI cost estimate, see app/services/pricing.py.
     ai_prices: str = ""

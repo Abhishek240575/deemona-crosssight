@@ -130,9 +130,22 @@ def _decide(db: Session, job: IngestionJob, incident: Incident) -> None:
         job.completed_at = now()
 
 
+def trim_text(text: str, max_bytes: int) -> str:
+    """Head and tail of a log that is too large, with a marker between them."""
+    data = text.encode("utf-8")
+    if len(data) <= max_bytes:
+        return text
+    head, tail = max_bytes // 5, max_bytes - max_bytes // 5 - 200
+    omitted = len(data) - head - tail
+    return (data[:head].decode("utf-8", "ignore") + f"\n... [CrossSight: {omitted} bytes omitted from the middle of this log] ...\n"
+            + data[-tail:].decode("utf-8", "ignore"))
+
+
 def accept(db: Session, *, tenant_id: uuid.UUID, token_id: uuid.UUID | None, data: bytes, text: str,
-           filename: str | None, meta: dict[str, str], idempotency_key: str | None) -> tuple[IngestionJob, bool]:
-    """Store one pushed log. Returns (job, created); created is False for a repeated delivery."""
+           filename: str | None, meta: dict[str, str], idempotency_key: str | None, source: str = "ingest_api",
+           connector_id: uuid.UUID | None = None, external_ref: str | None = None) -> tuple[IngestionJob, bool]:
+    """Store one received log (pushed by an ETL server, or polled from IICS). Returns (job, created);
+    created is False for a repeated delivery."""
     sha = content_hash(data)
     key = idempotency_key or derive_key(meta, sha)
     existing = find_job(db, tenant_id, key)
@@ -153,8 +166,9 @@ def accept(db: Session, *, tenant_id: uuid.UUID, token_id: uuid.UUID | None, dat
     platform = meta.get("platform")
     try:
         incident = create_incident(
-            db, text=text, platform=Platform(platform) if platform else None, source="ingest_api", filename=filename,
-            metadata={k: v for k, v in meta.items() if k != "platform"}, tenant_id=tenant_id, external_ref=meta.get("run_id"),
+            db, text=text, platform=Platform(platform) if platform else None, source=source, filename=filename,
+            metadata={k: v for k, v in meta.items() if k != "platform"}, tenant_id=tenant_id,
+            external_ref=external_ref or meta.get("run_id"), connector_id=connector_id,
         )
     except Exception as exc:
         db.rollback()
@@ -270,8 +284,14 @@ _thread: threading.Thread | None = None
 
 
 def _loop() -> None:
+    from .iics_poller import poll_due
+
     poll = max(get_settings().ingest_worker_poll_seconds, 1)
     while not _stop.is_set():
+        try:
+            poll_due()
+        except Exception:
+            log.exception("IICS polling error")
         try:
             while run_due() and not _stop.is_set():
                 pass

@@ -8,6 +8,50 @@ import { can } from "@/lib/auth";
 
 const STATE: Record<number, string> = { 1: "succeeded", 2: "completed with errors", 3: "failed", 4: "not started" };
 
+function AutoImport({ c, onChanged }: { c: Connector; onChanged: () => void }) {
+  const { me } = useSession();
+  const [interval, setIntervalMinutes] = useState(c.poll_interval_minutes);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const manage = can(me, "connectors:manage");
+  const go = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setErr(null);
+    try { await fn(); onChanged(); } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  };
+  const when = (s: string | null) => (s ? new Date(s).toLocaleString() : "-");
+  return (
+    <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border, #e5e7eb)" }}>
+      <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        <b>Automatic import</b>
+        {c.auto_import ? <span className="badge">on, every {c.poll_interval_minutes} min</span> : <span className="muted">off</span>}
+        {manage && (
+          <>
+            <label className="muted" style={{ fontSize: 12 }}>every{" "}
+              <input type="number" min={5} max={1440} value={interval} style={{ width: 70 }}
+                     onChange={(e) => setIntervalMinutes(Number(e.target.value))} /> min</label>
+            <button className="secondary" disabled={busy} onClick={() => go(() => api.setAutoImport(c.id, !c.auto_import, interval))}>
+              {c.auto_import ? "Switch off" : "Switch on"}</button>
+            {c.auto_import && interval !== c.poll_interval_minutes && (
+              <button className="secondary" disabled={busy} onClick={() => go(() => api.setAutoImport(c.id, true, interval))}>Save interval</button>
+            )}
+          </>
+        )}
+        {c.auto_import && can(me, "connectors:use") && (
+          <button className="secondary" disabled={busy} onClick={() => go(() => api.pollNow(c.id))}>Check now</button>
+        )}
+      </div>
+      <p className="note" style={{ marginTop: 6 }}>
+        When on, CrossSight checks this org&apos;s activity log for failed runs and investigates each new one automatically
+        (runs that ended after it was switched on; within the monthly automatic-analysis budget).
+        {c.auto_import && <> Last check: {when(c.last_polled_at)}{c.last_polled_at && <>, {c.last_poll_imported} new</>}. Next: {when(c.next_poll_at)}.</>}
+      </p>
+      {c.last_poll_error && <div className="banner err">Last check failed: {c.last_poll_error}</div>}
+      {err && <div className="banner err">{err}</div>}
+    </div>
+  );
+}
+
 function ConnectorCard({ c, onDeleted }: { c: Connector; onDeleted: () => void }) {
   const { me } = useSession();
   const [jobs, setJobs] = useState<ActivityEntry[] | null>(null);
@@ -49,6 +93,7 @@ function ConnectorCard({ c, onDeleted }: { c: Connector; onDeleted: () => void }
           )}
         </div>
       </div>
+      <AutoImport c={c} onChanged={onDeleted} />
       {msg && <div className="banner info" style={{ marginTop: 10 }}>{msg}</div>}
       {err && <div className="banner err" style={{ marginTop: 10 }}>{err}</div>}
       {jobs && (
