@@ -175,3 +175,5 @@ button.as-del { flex: 0; color: var(--muted); }
 .as-bar > div { height: 100%; background: var(--accent); }
 .as-bar > div.full { background: var(--critical); }
 @media (max-width: 800px) { .as-layout { grid-template-columns: 1fr; } }
+.delta-good { color: #15803d; font-weight: 600; }
+.delta-bad { color: #b91c1c; font-weight: 600; }
