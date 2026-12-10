@@ -418,6 +418,7 @@ export type EmailStatus = {
   provider: string;
   sender: string;
   problem: string | null;
+  warning: string | null;
   reset_link_minutes: number;
 };
 

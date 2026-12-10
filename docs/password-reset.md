@@ -45,50 +45,56 @@ forge; the per-e-mail and overall limits hold regardless.
 | Action | When |
 |---|---|
 | `auth.password_reset_request` | every request, with the reason when no link was sent (`unknown_email`, `inactive`, `sso_only_user`, `sso_only_tenant`, `rate_limited`, `email_not_configured`) |
-| `auth.password_reset_email` | the e-mail was handed to the provider (`email_sent`) or failed (`send_failed` with the provider's error) |
+| `auth.password_reset_email` | Resend accepted the e-mail (`email_sent`) or refused it (`send_failed` with Resend's error) |
 | `auth.password_reset` | every attempt to set the new password: success, or `unknown_token`, `used_token`, `expired_token`, `weak_password`, `password_mismatch`, `rate_limited` |
 | `email.test` | a Super Administrator sent a test e-mail |
 
-## Choosing an e-mail service
+## E-mail service: Resend
 
-**Render's free web services block outbound SMTP ports (25, 465, 587)**, so on the free plan the
-e-mail has to go out over an HTTPS API. CrossSight supports:
+**Render's free web services block outbound SMTP ports (25, 465, 587)**, so CrossSight sends
+through **Resend's HTTPS API** (`CROSSSIGHT_EMAIL_PROVIDER=resend`, the default).
 
-| `CROSSSIGHT_EMAIL_PROVIDER` | How | Free plan | Works on Render free |
-|---|---|---|---|
-| `brevo` (recommended) | HTTPS API | 300 e-mails a day; a single verified sender address is enough to start | Yes |
-| `resend` | HTTPS API | 100 a day, 3,000 a month; you must own a domain and verify it (DNS records) | Yes |
-| `smtp` | any SMTP server | depends on the server | **No** (paid Render instances, Docker, your own server) |
+Resend's free plan (per resend.com/pricing, December 2026; it can change): 3,000 e-mails a month,
+at most 100 a day, one sending domain. That is plenty for password resets.
 
-Free-plan figures are the providers' own, checked December 2026; they can change.
+**You need a domain you own.** Resend only delivers to other people from a sender on a domain you
+have verified in Resend (by adding the DNS records it gives you). Its shared test sender
+`onboarding@resend.dev` can only e-mail the address that owns the Resend account, so it is fine for
+a first test but other users would never receive their links; CrossSight shows administrators a
+warning while it is in use. A Gmail or other free-mail address cannot be used as the sender.
 
-### Set up Brevo (about 10 minutes)
+### Set up Resend (about 15 minutes, plus DNS time)
 
-1. Create a free account at brevo.com.
-2. Add and verify a sender: **Settings → Senders, domains & dedicated IPs → Senders → Add sender**.
-   Brevo e-mails that address a code to confirm it. An address on your own domain (for example
-   `no-reply@yourcompany.com`, with the domain authenticated in Brevo) is delivered best. A Gmail or
-   other free-mail sender works for a trial but is more likely to land in spam.
-3. Create an API key: **Settings → SMTP & API → API keys → Generate a new API key**. Copy it.
-4. In the Render Dashboard open **crosssight-api → Environment** and add:
+1. Create a free account at resend.com.
+2. **Domains → Add domain**. Use a domain you control, ideally a subdomain such as
+   `mail.yourcompany.com`. Add the DNS records Resend shows (SPF/DKIM, optionally DMARC) at your
+   domain's DNS provider and wait until Resend shows the domain as **Verified** (minutes to a few
+   hours).
+3. **API Keys → Create API key**, permission **Sending access** (optionally limited to that
+   domain). Copy the key (it starts with `re_`); Resend shows it only once.
+4. In the Render Dashboard open **crosssight-api → Environment** and set:
 
    | Key | Value |
    |---|---|
-   | `CROSSSIGHT_EMAIL_PROVIDER` | `brevo` |
-   | `CROSSSIGHT_EMAIL_API_KEY` | the API key from step 3 |
-   | `CROSSSIGHT_EMAIL_FROM` | the verified sender address from step 2 |
+   | `CROSSSIGHT_EMAIL_PROVIDER` | `resend` (already set by the Blueprint and the default) |
+   | `CROSSSIGHT_EMAIL_API_KEY` | the `re_...` key from step 3 |
+   | `CROSSSIGHT_EMAIL_FROM` | a sender on the verified domain, e.g. `no-reply@mail.yourcompany.com` |
    | `CROSSSIGHT_EMAIL_FROM_NAME` | optional, default `CrossSight` |
 
    Save; Render restarts the API. `CROSSSIGHT_FRONTEND_URL` is already set by the Blueprint and
    is the address the links point to.
 5. Sign in as a Super Administrator, open **Administration → E-mail for password resets** and press
-   **Send me a test e-mail**. If the provider refuses (wrong key, unverified sender), the error is
-   shown there.
+   **Send me a test e-mail**. If Resend refuses, its error is shown there: `HTTP 401` means a wrong
+   API key, `HTTP 403` means the sender is not on a verified domain. Resend's **Logs** page shows
+   whether each message was delivered.
 
-For Resend use `CROSSSIGHT_EMAIL_PROVIDER=resend`, a Resend API key, and a sender on the domain you
-verified in Resend. For SMTP set `CROSSSIGHT_EMAIL_PROVIDER=smtp`, `CROSSSIGHT_EMAIL_FROM`,
-`CROSSSIGHT_SMTP_HOST`, `CROSSSIGHT_SMTP_PORT` (587), `CROSSSIGHT_SMTP_USERNAME`,
-`CROSSSIGHT_SMTP_PASSWORD` and `CROSSSIGHT_SMTP_SECURITY` (`starttls`, `ssl` for port 465).
+### Without Render's free plan: SMTP
+
+On a paid Render instance, Docker or your own server you can use any SMTP server instead:
+`CROSSSIGHT_EMAIL_PROVIDER=smtp`, `CROSSSIGHT_EMAIL_FROM`, `CROSSSIGHT_SMTP_HOST`,
+`CROSSSIGHT_SMTP_PORT` (587), `CROSSSIGHT_SMTP_USERNAME`, `CROSSSIGHT_SMTP_PASSWORD` and
+`CROSSSIGHT_SMTP_SECURITY` (`starttls`, `ssl` for port 465). Resend also offers SMTP, but on
+Render's free plan use its API (the default).
 
 ## When e-mail is not set up
 

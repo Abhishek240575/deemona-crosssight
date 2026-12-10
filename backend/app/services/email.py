@@ -1,10 +1,10 @@
 """Outgoing e-mail, used for password reset links.
 
-Three ways to send, chosen with CROSSSIGHT_EMAIL_PROVIDER:
-  * brevo  - Brevo transactional API over HTTPS (free plan: 300 e-mails a day)
-  * resend - Resend API over HTTPS (free plan: 100 a day, needs your own domain)
-  * smtp   - any SMTP server. Render's free web services block outbound SMTP ports, so use an
-             HTTPS provider there.
+Two ways to send, chosen with CROSSSIGHT_EMAIL_PROVIDER:
+  * resend (default) - Resend API over HTTPS, which works on Render's free plan. To e-mail anyone
+             other than the Resend account owner, the sender must be on a domain verified in Resend.
+  * smtp   - any SMTP server. Render's free web services block outbound SMTP ports, so this is
+             only for paid instances or your own server.
 
 Nothing here logs message bodies: they hold reset links, which work like a password until used."""
 
@@ -23,7 +23,9 @@ from ..config import get_settings
 
 log = logging.getLogger(__name__)
 
-PROVIDERS = ("brevo", "resend", "smtp")
+PROVIDERS = ("resend", "smtp")
+# Resend's shared test sender: it can only e-mail the address that owns the Resend account.
+RESEND_TEST_DOMAIN = "resend.dev"
 _TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 # Tests replace these.
 transport: httpx.BaseTransport | None = None
@@ -40,6 +42,7 @@ class EmailStatus:
     provider: str
     sender: str
     problem: str | None
+    warning: str | None = None
 
 
 def status() -> EmailStatus:
@@ -53,13 +56,22 @@ def status() -> EmailStatus:
                    "Set CROSSSIGHT_EMAIL_PROVIDER and its settings (see docs/password-reset.md).")
     elif provider not in PROVIDERS:
         problem = f"CROSSSIGHT_EMAIL_PROVIDER must be one of {', '.join(PROVIDERS)}, not \"{provider}\"."
+    elif provider == "resend" and not s.email_api_key:
+        problem = ("No e-mail service is set up, so \"Forgot password\" cannot send reset links. Set "
+                   "CROSSSIGHT_EMAIL_API_KEY to your Resend API key and CROSSSIGHT_EMAIL_FROM to a sender "
+                   "on your Resend-verified domain (see docs/password-reset.md).")
     elif not sender or "@" not in sender:
-        problem = "Set CROSSSIGHT_EMAIL_FROM to a sender address verified with your e-mail provider."
-    elif provider in ("brevo", "resend") and not s.email_api_key:
-        problem = f"Set CROSSSIGHT_EMAIL_API_KEY to your {provider.capitalize()} API key."
+        problem = ("Set CROSSSIGHT_EMAIL_FROM to a sender address on a domain verified in Resend, "
+                   "for example no-reply@yourcompany.com." if provider == "resend"
+                   else "Set CROSSSIGHT_EMAIL_FROM to the sender address your SMTP server accepts.")
     elif provider == "smtp" and not s.smtp_host:
         problem = "Set CROSSSIGHT_SMTP_HOST (and usually CROSSSIGHT_SMTP_USERNAME and CROSSSIGHT_SMTP_PASSWORD)."
-    return EmailStatus(configured=problem is None, provider=provider, sender=sender, problem=problem)
+    warning = None
+    if problem is None and provider == "resend" and sender.lower().endswith("@" + RESEND_TEST_DOMAIN):
+        warning = (f"{sender} is Resend's test sender: it can only e-mail the address that owns the Resend "
+                   "account, so other people will not receive reset links. Verify your own domain in Resend "
+                   "and change CROSSSIGHT_EMAIL_FROM to an address on it.")
+    return EmailStatus(configured=problem is None, provider=provider, sender=sender, problem=problem, warning=warning)
 
 
 def send(to: str, subject: str, text: str, html: str) -> None:
@@ -67,11 +79,7 @@ def send(to: str, subject: str, text: str, html: str) -> None:
     if not st.configured:
         raise EmailError(st.problem)
     s = get_settings()
-    if st.provider == "brevo":
-        _post("https://api.brevo.com/v3/smtp/email", {"api-key": s.email_api_key, "accept": "application/json"},
-              {"sender": {"name": s.email_from_name, "email": st.sender}, "to": [{"email": to}],
-               "subject": subject, "textContent": text, "htmlContent": html})
-    elif st.provider == "resend":
+    if st.provider == "resend":
         _post("https://api.resend.com/emails", {"Authorization": f"Bearer {s.email_api_key}"},
               {"from": formataddr((s.email_from_name, st.sender)), "to": [to], "subject": subject,
                "text": text, "html": html})
@@ -84,10 +92,16 @@ def _post(url: str, headers: dict[str, str], body: dict) -> None:
         with httpx.Client(timeout=_TIMEOUT, transport=transport, follow_redirects=False) as c:
             r = c.post(url, headers=headers, json=body)
     except httpx.HTTPError as exc:
-        raise EmailError(f"Could not reach the e-mail service: {type(exc).__name__}") from None
+        raise EmailError(f"Could not reach Resend: {type(exc).__name__}") from None
     if r.status_code >= 300:
         # Provider error bodies describe the problem (bad key, unverified sender); they never echo the message.
-        raise EmailError(f"The e-mail service refused the message (HTTP {r.status_code}): {r.text[:300]}")
+        hint = ""
+        if r.status_code == 403:
+            hint = (" Resend only delivers to people other than the account owner from a sender on a domain "
+                    "verified at resend.com/domains; check CROSSSIGHT_EMAIL_FROM.")
+        elif r.status_code == 401:
+            hint = " Check CROSSSIGHT_EMAIL_API_KEY."
+        raise EmailError(f"Resend refused the message (HTTP {r.status_code}): {r.text[:300]}{hint}")
 
 
 def _smtp(to: str, subject: str, text: str, html: str) -> None:

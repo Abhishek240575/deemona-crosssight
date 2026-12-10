@@ -389,4 +389,5 @@ class EmailStatusOut(BaseModel):
     provider: str
     sender: str
     problem: str | None = None
+    warning: str | None = None
     reset_link_minutes: int

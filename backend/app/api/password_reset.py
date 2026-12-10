@@ -67,6 +67,8 @@ def warn_if_unconfigured() -> None:
     st = email_service.status()
     if not st.configured and get_settings().local_login_enabled:
         log.warning("Forgot password is unavailable: %s", st.problem)
+    elif st.warning:
+        log.warning("Forgot password: %s", st.warning)
 
 
 def _message(link: str, minutes: int) -> tuple[str, str, str]:
@@ -229,6 +231,7 @@ def confirm_reset(body: ResetPasswordIn, request: Request, db: Session = Depends
 def _status_out() -> EmailStatusOut:
     st = email_service.status()
     return EmailStatusOut(configured=st.configured, provider=st.provider, sender=st.sender, problem=st.problem,
+                          warning=st.warning,
                           reset_link_minutes=get_settings().password_reset_minutes)
 
 

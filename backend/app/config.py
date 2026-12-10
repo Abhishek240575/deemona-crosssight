@@ -81,12 +81,12 @@ class Settings(BaseSettings):
     registration_max_pending: int = 100  # new requests are refused while this many wait
 
     # --- Outgoing e-mail (password reset links) ------------------------------------------------
-    # "brevo" or "resend" send over HTTPS (works on Render's free plan, which blocks SMTP ports);
+    # "resend" (default) sends over HTTPS, which works on Render's free plan (it blocks SMTP ports);
     # "smtp" works anywhere outbound SMTP is allowed (paid Render instances, your own server).
-    # Empty = no e-mail: "Forgot password" then tells people to ask an administrator.
-    email_provider: str = ""
-    email_api_key: str = ""  # Brevo or Resend API key
-    email_from: str = ""  # sender address; must be verified with the provider
+    # Until the API key and sender are set, "Forgot password" tells people to ask an administrator.
+    email_provider: str = "resend"
+    email_api_key: str = ""  # Resend API key (re_...)
+    email_from: str = ""  # sender on a domain verified in Resend, e.g. no-reply@yourcompany.com
     email_from_name: str = "CrossSight"
     smtp_host: str = ""
     smtp_port: int = 587

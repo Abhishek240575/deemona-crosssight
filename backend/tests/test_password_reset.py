@@ -35,11 +35,11 @@ class Outbox:
 
     def token(self, i=-1) -> str:
         body = self.bodies()[i]
-        content = body.get("textContent") or body.get("text")
+        content = body["text"]
         return re.search(r"/reset-password#token=([A-Za-z0-9_\-]+)", content).group(1)
 
 
-def configure(monkeypatch, provider="brevo", **extra):
+def configure(monkeypatch, provider="resend", **extra):
     from app.config import get_settings
 
     env = {"CROSSSIGHT_EMAIL_PROVIDER": provider, "CROSSSIGHT_EMAIL_API_KEY": "test-key",
@@ -86,7 +86,7 @@ def test_not_configured_refuses_safely(client, pat):
     assert r.status_code == 503 and "Ask your administrator" in r.json()["detail"]
     # Administrators see what is missing.
     st = client.get("/api/admin/email-status").json()
-    assert st["configured"] is False and "CROSSSIGHT_EMAIL_PROVIDER" in st["problem"]
+    assert st["configured"] is False and "CROSSSIGHT_EMAIL_API_KEY" in st["problem"] and "Resend" in st["problem"]
     assert audit_rows("auth.password_reset_request")[-1].details == {"reason": "email_not_configured"}
 
 
@@ -94,9 +94,10 @@ def test_status_problems(monkeypatch):
     from app.config import get_settings
     from app.services.email import status
 
-    for env, needle in [({"CROSSSIGHT_EMAIL_PROVIDER": "pigeon"}, "must be one of"),
-                        ({"CROSSSIGHT_EMAIL_PROVIDER": "brevo"}, "CROSSSIGHT_EMAIL_FROM"),
-                        ({"CROSSSIGHT_EMAIL_PROVIDER": "brevo", "CROSSSIGHT_EMAIL_FROM": "a@b.co"}, "CROSSSIGHT_EMAIL_API_KEY"),
+    for env, needle in [({}, "Resend API key"),  # Resend is the default provider
+                        ({"CROSSSIGHT_EMAIL_PROVIDER": ""}, "CROSSSIGHT_EMAIL_PROVIDER"),
+                        ({"CROSSSIGHT_EMAIL_PROVIDER": "brevo"}, "must be one of resend, smtp"),
+                        ({"CROSSSIGHT_EMAIL_API_KEY": "re_x"}, "domain verified in Resend"),
                         ({"CROSSSIGHT_EMAIL_PROVIDER": "smtp", "CROSSSIGHT_EMAIL_FROM": "a@b.co"}, "CROSSSIGHT_SMTP_HOST")]:
         for k in ("CROSSSIGHT_EMAIL_PROVIDER", "CROSSSIGHT_EMAIL_FROM", "CROSSSIGHT_EMAIL_API_KEY", "CROSSSIGHT_SMTP_HOST"):
             monkeypatch.delenv(k, raising=False)
@@ -117,10 +118,11 @@ def test_full_flow_old_sessions_end_and_user_must_sign_in_again(client, outbox, 
     assert r.status_code == 202 and "expires in 30 minutes" in r.json()["message"]
     assert len(outbox.requests) == 1
     sent = outbox.bodies()[0]
-    assert str(outbox.requests[0].url) == "https://api.brevo.com/v3/smtp/email"
-    assert outbox.requests[0].headers["api-key"] == "test-key"
-    assert sent["to"] == [{"email": EMAIL}] and sent["sender"]["email"] == "no-reply@crosssight.example.com"
-    assert "https://ui.example.com/reset-password#token=" in sent["textContent"]
+    assert str(outbox.requests[0].url) == "https://api.resend.com/emails"
+    assert outbox.requests[0].headers["authorization"] == "Bearer test-key"
+    assert sent["to"] == [EMAIL] and sent["from"] == "CrossSight <no-reply@crosssight.example.com>"
+    assert "https://ui.example.com/reset-password#token=" in sent["text"]
+    assert "https://ui.example.com/reset-password#token=" in sent["html"]
     raw = outbox.token()
     assert len(raw) >= 40
 
@@ -246,14 +248,14 @@ def test_send_failure_answers_the_same_and_is_audited(client, outbox, pat):
     assert "token=" not in row.details["error"]
 
 
-def test_resend_provider(client, outbox, pat, monkeypatch):
-    configure(monkeypatch, provider="resend")
-    ask(client)
-    req = outbox.requests[-1]
-    assert str(req.url) == "https://api.resend.com/emails" and req.headers["authorization"] == "Bearer test-key"
-    body = json.loads(req.content)
-    assert body["to"] == [EMAIL] and body["from"] == "CrossSight <no-reply@crosssight.example.com>"
-    assert reset(client, outbox.token()).status_code == 204
+def test_resend_test_sender_is_flagged_and_403_explained(client, outbox, monkeypatch):
+    configure(monkeypatch, CROSSSIGHT_EMAIL_FROM="onboarding@resend.dev")
+    st = client.get("/api/admin/email-status").json()
+    assert st["configured"] is True and "only e-mail the address that owns the Resend account" in st["warning"]
+    root = auth_headers(create_user(client.tenant_id, "root@platform.example.com", "super_admin"))
+    outbox.status = 403
+    r = client.post("/api/admin/email-test", headers=root)
+    assert r.status_code == 502 and "HTTP 403" in r.json()["detail"] and "resend.com/domains" in r.json()["detail"]
 
 
 def test_smtp_provider(client, pat, monkeypatch):
@@ -290,13 +292,13 @@ def test_smtp_provider(client, pat, monkeypatch):
 
 def test_admin_email_status_and_test_message(client, outbox):
     st = client.get("/api/admin/email-status").json()
-    assert st == {"configured": True, "provider": "brevo", "sender": "no-reply@crosssight.example.com",
-                  "problem": None, "reset_link_minutes": 30}
+    assert st == {"configured": True, "provider": "resend", "sender": "no-reply@crosssight.example.com",
+                  "problem": None, "warning": None, "reset_link_minutes": 30}
     assert client.post("/api/admin/email-test").status_code == 403  # tenant admins can look, not send
     root = auth_headers(create_user(client.tenant_id, "root@platform.example.com", "super_admin"))
     r = client.post("/api/admin/email-test", headers=root)
     assert r.status_code == 200
-    assert outbox.bodies()[-1]["to"] == [{"email": "root@platform.example.com"}]
+    assert outbox.bodies()[-1]["to"] == ["root@platform.example.com"]
     outbox.status = 400
     r = client.post("/api/admin/email-test", headers=root)
     assert r.status_code == 502 and "HTTP 400" in r.json()["detail"]
