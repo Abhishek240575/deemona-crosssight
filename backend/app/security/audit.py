@@ -78,3 +78,12 @@ def record_now(action: str, *, tenant_id: uuid.UUID | None = None, actor_id: uui
             db.commit()
     except Exception:  # auditing must never turn a 401/403 into a 500
         log.exception("Could not write audit entry %s", action)
+
+
+def record_as(db: Session, action: str, *, tenant_id: uuid.UUID | None, actor: str, request: Request | None = None,
+              target_type: str | None = None, target_id: Any = None, details: dict[str, Any] | None = None,
+              outcome: str = "success") -> None:
+    """Audit an action taken by a non-user actor, such as an ingestion token ("token:<name>"), in the
+    caller's transaction."""
+    db.add(_row(action, tenant_id=tenant_id, actor_id=None, actor_email=actor[:320], outcome=outcome,
+                target_type=target_type, target_id=target_id, details=details, request=request))

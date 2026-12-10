@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import admin, assistant, audit_logs, auth, connectors, dashboard, incidents, insights, remediation, reports, sla, sso
+from .api import admin, assistant, audit_logs, auth, connectors, dashboard, incidents, ingest, insights, remediation, reports, sla, sso
 from .config import get_settings
 from .db import init_db
 
@@ -14,7 +14,12 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    from .services import ingestion
+
+    if get_settings().ingest_worker_enabled:
+        ingestion.start_worker()
     yield
+    ingestion.stop_worker()
 
 
 app = FastAPI(title="Deemona CrossSight", version="0.1.0", lifespan=lifespan)
@@ -37,6 +42,7 @@ app.include_router(remediation.router)
 app.include_router(assistant.router)
 app.include_router(incidents.router)
 app.include_router(connectors.router)
+app.include_router(ingest.router)
 
 
 @app.middleware("http")

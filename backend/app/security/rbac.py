@@ -40,6 +40,7 @@ class Perm(StrEnum):
     REMEDIATION_SETTINGS = "remediation:settings"  # notification / ticket webhooks
     ASSISTANT_USE = "assistant:use"  # ask the AI Assistant about the tenant's incidents (costs money)
     SLA_MANAGE = "sla:manage"  # configure pipeline SLAs, owners and escalation rules
+    INGESTION_MANAGE = "ingestion:manage"  # create and revoke ETL ingestion tokens, retry ingestion jobs
     AUDIT_READ = "audit:read"
     USAGE_READ = "usage:read"  # AI usage and cost dashboard
     TENANTS_MANAGE = "tenants:manage"  # create tenants, act across tenants
