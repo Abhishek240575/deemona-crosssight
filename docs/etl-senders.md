@@ -4,8 +4,8 @@ When a session fails, PowerCenter runs a small script that sends the session log
 CrossSight creates the incident and investigates it without anyone uploading a file. The API behind
 this is described in [ingestion-api.md](ingestion-api.md).
 
-IICS / IDMC is covered separately: CrossSight will poll the IICS activity log for failed runs through
-the existing IICS connector, so nothing has to be installed on the IICS side (next change).
+IICS / IDMC needs no script: CrossSight polls the IICS activity log for failed runs through the IICS
+connector; see [iics-auto-import.md](iics-auto-import.md).
 
 ## The two sender scripts
 
