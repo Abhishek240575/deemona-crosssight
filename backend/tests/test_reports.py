@@ -107,6 +107,47 @@ def test_investigation_report(client, data):
     assert report(client, "investigation").status_code == 422
 
 
+def section(rep, heading):
+    return next(s for s in rep["sections"] if s["heading"] == heading)
+
+
+def test_rca_report_without_sla_says_impact_not_measured(client, data):
+    r = report(client, "investigation", incident_id=data["b"]["id"]).json()
+    assert r["title"] == "Incident RCA report"
+    assert [s["heading"] for s in r["sections"]][:3] == ["Incident summary", "Business impact", "Timeline"]
+    assert section(r, "Incident summary")["paragraphs"][0].startswith("Insert into DIM_CUSTOMER")
+    assert section(r, "Business impact")["notice"].startswith("Not measured: no SLA is configured for pipeline wf_DAILY_CUSTOMER_LOAD")
+    events = [row[1] for row in table(r, "Timeline")["rows"]]
+    assert "Incident logged in CrossSight" in events and "Investigation completed" in events and "Job failed" in events
+    prev = section(r, "Prevention recommendations")
+    assert prev["paragraphs"][0] == "From the investigation: Add a duplicate check before the target"
+    assert dict(prev["figures"]) == {"Same failure before this incident": "1", "Same failure since": "0"}
+    assert any("happened 2 times in total" in x for x in prev["paragraphs"])
+    assert table(r, "Resolution")["rows"] == [] and section(r, "Resolution")["paragraphs"] == ["Not resolved yet."]
+
+
+def test_rca_report_with_sla_impact_and_remediation(client, data):
+    client.post("/api/sla/policies", json={
+        "platform": "powercenter", "pipeline_name": "wf_DAILY_CUSTOMER_LOAD", "criticality": "critical",
+        "timezone": "Asia/Kolkata", "window_start": "02:00", "deadline": "06:00", "business_owner": "Finance Ops",
+        "business_owner_email": "fin@acme.example.com", "business_service": "Daily revenue dashboard"})
+    act = client.post("/api/remediation/actions", json={"incident_id": data["a"]["id"], "action_type": "verify_configuration",
+                                                         "params": {"checks": ["source file has no duplicates"]},
+                                                         "reason": "check", "source": "manual"})
+    assert act.status_code == 201, act.text
+    r = report(client, "investigation", incident_id=data["a"]["id"]).json()
+    impact = figures(r, "Business impact")
+    assert impact["Business owner"] == "Finance Ops (fin@acme.example.com)"
+    assert impact["Depends on this data"] == "Daily revenue dashboard" and impact["Criticality"] == "critical"
+    assert impact["SLA status"] in ("met", "breached") and "SLA deadline" in impact
+    events = [row[1] for row in table(r, "Timeline")["rows"]]
+    assert "SLA deadline" in events and "Incident marked resolved" in events
+    assert any(e.startswith("Verify configuration") for e in events)
+    acts = table(r, "Resolution")["rows"]
+    assert len(acts) == 1 and acts[0][0] == "Verify the configuration"
+    assert report(client, "investigation", "pdf", incident_id=data["a"]["id"]).content.startswith(b"%PDF")
+
+
 def test_sla_report_without_slas_says_compliance_not_measured(client, data):
     r = report(client, "sla_performance").json()
     assert next(s for s in r["sections"] if s["heading"] == "SLA compliance")["notice"].startswith("Not measured")

@@ -13,7 +13,9 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from ..models import Analysis, Incident
+from ..models import Analysis, Incident, RemediationAction
+from ..services import patterns, remediation
+from ..services import sla as sla_service
 from ..services.pricing import estimate_usd, price_table
 from .model import Report, Section, Table
 
@@ -198,7 +200,90 @@ RESOLUTION_NOTE = ("Resolution time is measured from when an incident was logged
                    "failure time.")
 
 
-# --- 1. Individual investigation ---------------------------------------------------------------
+# --- 1. Incident RCA report --------------------------------------------------------------------
+
+_FAILED_FROM = {"recorded": "recorded by an engineer", "iics_activity": "IICS activity log end time",
+                "log": "primary error's log timestamp"}
+_RECOVERED_FROM = {"recorded": "recorded by an engineer", "resolved": "time the incident was marked resolved"}
+
+
+def _impact_section(db: Session, p: Params, inc: Incident, ev: dict[str, Any]) -> Section:
+    if not ev or not ev.get("sla"):
+        pipe = ev.get("pipeline") if ev else None
+        return Section(heading="Business impact", notice=(
+            "Not measured: " + (f"no SLA is configured for pipeline {pipe}. " if pipe else "the log names no pipeline. ")
+            + "Add an SLA under SLA & Business Impact to record the business owner, the service that depends on the "
+              "data and the delivery deadline."))
+    pol = ev["sla"]
+    figs = [("Pipeline", ev["pipeline"] or ""), ("Criticality", pol["criticality"]),
+            ("Business owner", pol["business_owner"] + (f" ({pol['business_owner_email']})" if pol.get("business_owner_email") else "")),
+            ("Depends on this data", pol["business_service"]),
+            ("SLA deadline", p.local(ev["deadline"]) if ev.get("deadline") else "unknown (failure time not known)"),
+            ("SLA status", _label(ev.get("status")))]
+    if ev.get("minutes_late"):
+        figs.append(("Late by", _hours(ev["minutes_late"] / 60)))
+    elif ev.get("minutes_to_deadline") is not None and ev["minutes_to_deadline"] >= 0:
+        figs.append(("Time left to deadline", _hours(ev["minutes_to_deadline"] / 60)))
+    rep = ev.get("repeat") or {}
+    if rep.get("is_repeat"):
+        figs.append(("Repeat failure", f"yes: {rep['previous_in_lookback']} earlier in {rep['lookback_days']} days"))
+    paras = []
+    expl = inc.impact_explanation or {}
+    if expl.get("text"):
+        paras.append(f"Explanation written by Claude ({expl.get('model', '')}, {str(expl.get('generated_at', ''))[:16]}) "
+                     f"from the figures above: {expl['text']}")
+    figs = [f for f in figs if f[1]]
+    return Section(heading="Business impact", figures=figs, paragraphs=paras)
+
+
+def _lifecycle(db: Session, p: Params, inc: Incident, ev: dict[str, Any], actions: list[Any]) -> Table:
+    rows: list[tuple[datetime, str, str]] = []
+    if ev.get("failed_at"):
+        rows.append((ev["failed_at"], "Job failed", _FAILED_FROM.get(ev.get("failed_at_source") or "", "")))
+    rows.append((inc.created_at, "Incident logged in CrossSight", _label(inc.source)))
+    for a in sorted(inc.analyses, key=lambda a: a.created_at):
+        rows.append((a.created_at, f"Investigation {'completed' if a.status == 'succeeded' else 'failed'}", a.model))
+    for act in actions:
+        for e in act.events:
+            rows.append((e.created_at, f"{_label(act.action_type).capitalize()}: {_label(e.kind)}", e.actor_email or ""))
+    if ev.get("deadline"):
+        rows.append((ev["deadline"], "SLA deadline", "from the pipeline's SLA"))
+    if inc.recovered_at:
+        rows.append((inc.recovered_at, "Data delivered again", "recorded by an engineer"))
+    if inc.resolved_at:
+        rows.append((inc.resolved_at, "Incident marked resolved", ""))
+    rows.sort(key=lambda r: r[0])
+    return Table(columns=["Time", "Event", "Source"], rows=[[p.local(t), e, src] for t, e, src in rows])
+
+
+def _prevention_section(db: Session, p: Params, inc: Incident, r: dict[str, Any]) -> Section:
+    paras = [f"From the investigation: {x}" for x in r.get("prevention", [])]
+    figs: list[tuple[str, str]] = []
+    if inc.fingerprint:
+        rec = _one(db, """
+            SELECT count(*) FILTER (WHERE created_at < :c) AS before, count(*) FILTER (WHERE created_at > :c) AS after,
+                   count(*) FILTER (WHERE resolution_notes IS NOT NULL) AS fixed
+            FROM incidents WHERE tenant_id = :t AND fingerprint = :fp AND id <> :id""",
+                   {"t": p.tenant_id, "fp": inc.fingerprint, "c": inc.created_at, "id": inc.id})
+        figs += [("Same failure before this incident", str(rec["before"])), ("Same failure since", str(rec["after"]))]
+        if rec["before"] or rec["after"]:
+            total = rec["before"] + rec["after"] + 1
+            paras.append(
+                f"This exact failure has happened {total} times in total. " + (
+                    "It was fixed before and came back, so the earlier fix did not remove the cause." if rec["fixed"]
+                    else "No fix has been recorded for it yet; record one when it is resolved so the next occurrence "
+                         "starts from it."))
+    seen_counts: set[int] = set()
+    for code in patterns.codes_for(inc.primary_error_code, inc.external_codes)[:2]:
+        d = patterns.pattern_detail(db, p.tenant_id, code, 60)
+        if d and d["occurrences"] > 1 and d["occurrences"] not in seen_counts:
+            seen_counts.add(d["occurrences"])
+            paras.append(patterns.summary_line(d))
+    if not paras:
+        return Section(heading="Prevention recommendations", notice="No prevention recommendation: the incident has no "
+                       "completed investigation and its failure has not happened before.")
+    return Section(heading="Prevention recommendations", paragraphs=paras, figures=figs)
+
 
 def investigation(db: Session, p: Params) -> Report:
     inc = db.get(Incident, p.incident_id) if p.incident_id else None
@@ -206,13 +291,26 @@ def investigation(db: Session, p: Params) -> Report:
         raise ReportError("Incident not found.")
     latest = db.query(Analysis).filter(Analysis.incident_id == inc.id).order_by(Analysis.created_at.desc()).first()
     r = (latest.result if latest and latest.status == "succeeded" else None) or {}
+    ev = sla_service.evaluate_incident(db, p.tenant_id, inc.id)
+    actions = (db.query(RemediationAction).filter(RemediationAction.incident_id == inc.id)
+               .order_by(RemediationAction.created_at).all())
 
     facts = [("Platform", inc.platform), ("Source", _label(inc.source)), ("Status", _label(inc.status)),
-             ("Workflow", inc.workflow or ""), ("Session / task", inc.session or ""), ("Mapping", inc.mapping or ""),
-             ("Folder", inc.folder or ""), ("Run id", inc.run_id or ""), ("Occurred", inc.occurred_at or ""),
-             ("Logged", p.local(inc.created_at)), ("Log file", inc.log_filename or ""), ("Log lines", str(inc.total_lines))]
+             ("Severity", inc.severity or ""), ("Workflow", inc.workflow or ""), ("Session / task", inc.session or ""),
+             ("Mapping", inc.mapping or ""), ("Folder", inc.folder or ""), ("Run id", inc.run_id or ""),
+             ("Occurred", inc.occurred_at or ""), ("Logged", p.local(inc.created_at)), ("Log file", inc.log_filename or ""),
+             ("Log lines", str(inc.total_lines))]
+    summary = r.get("summary") or (f"{inc.primary_error_code or ''} {inc.primary_error_message or ''}".strip()
+                                   or "No error line was found in the log and the incident has not been investigated.")
+    ttr = ev.get("time_to_recover_minutes") if ev else None
     sections = [
-        Section(heading="Incident", figures=[f for f in facts if f[1]]),
+        Section(heading="Incident summary", paragraphs=[summary], figures=[f for f in facts if f[1]]),
+        _impact_section(db, p, inc, ev),
+        Section(heading="Timeline", tables=[_lifecycle(db, p, inc, ev or {}, actions)],
+                paragraphs=[f"Time to detect: {_hours(ev['time_to_detect_minutes'] / 60)}." if ev and ev.get("time_to_detect_minutes") is not None
+                            else "Time to detect: not known (the failure time is not known)."]
+                + ([f"Time to recover: {_hours(ttr / 60)} (recovery {_RECOVERED_FROM.get(ev.get('recovered_at_source') or '', '')})."]
+                   if ttr is not None else [])),
         Section(
             heading="Primary error (from the log)",
             paragraphs=[f"{inc.primary_error_code or ''} {inc.primary_error_message or 'No error line was found in the log.'}".strip()],
@@ -234,7 +332,7 @@ def investigation(db: Session, p: Params) -> Report:
                 figures=[("Evidence status", _label(rc.get("evidence_status"))), ("Severity", r.get("severity", "")),
                          ("Category", _label(r.get("category"))), ("Model", latest.model),
                          ("Analysed", p.local(latest.created_at))],
-                paragraphs=[r.get("summary", ""), rc.get("statement", "")],
+                paragraphs=[rc.get("statement", "")],
                 tables=[Table(title="Reasoning", columns=["Basis", "Statement", "Evidence"],
                               rows=[[_label(x.get("basis")), x.get("statement", ""), ", ".join(x.get("evidence_ids", []))]
                                     for x in rc.get("reasoning", [])])],
@@ -257,7 +355,6 @@ def investigation(db: Session, p: Params) -> Report:
                 tables=[Table(columns=["Step", "Risk", "Needs approval"],
                               rows=[[s.get("step", ""), s.get("risk", ""), "yes" if s.get("requires_approval") else "no"]
                                     for s in r.get("remediation", [])], empty="None.")],
-                paragraphs=[f"Prevention: {x}" for x in r.get("prevention", [])],
             ),
         ]
         if r.get("missing_information"):
@@ -265,13 +362,24 @@ def investigation(db: Session, p: Params) -> Report:
     else:
         sections.append(Section(heading="Root cause", notice=(
             "No completed investigation: " + (inc.analysis_error or "the incident has not been analysed yet."))))
+    res_figs = [("Resolved", p.local(inc.resolved_at))] if inc.resolved_at else []
+    if inc.recovered_at:
+        res_figs.append(("Data delivered again", p.local(inc.recovered_at)))
     sections.append(Section(
         heading="Resolution",
         paragraphs=[inc.resolution_notes or "Not resolved yet."],
-        figures=[("Resolved", p.local(inc.resolved_at))] if inc.resolved_at else [],
+        figures=res_figs,
+        tables=[Table(title="Remediation actions", columns=["Action", "Status", "Requested by", "Decided by", "Executed", "Verified"],
+                      rows=[[remediation.LABELS.get(a.action_type, a.action_type), _label(a.status), a.requested_by_email or "",
+                             a.decided_by_email or "", p.local(a.executed_at), p.local(a.verified_at)] for a in actions],
+                      empty="No remediation actions were proposed.")],
     ))
-    return _report(p, "investigation", "Investigation report", inc.title, sections,
-                   stem=f"crosssight-investigation-{str(inc.id)[:8]}")
+    sections.append(_prevention_section(db, p, inc, r))
+    notes = ["Quoted errors, the evidence timeline, run facts and the timeline come from the log and from CrossSight's "
+             "own records. Root cause, alternatives, checks and prevention advice come from the Claude investigation and "
+             "are labelled with their evidence status. Recurrence counts are plain counts of this tenant's incidents."]
+    return _report(p, "investigation", "Incident RCA report", inc.title, sections, notes,
+                   stem=f"crosssight-rca-{str(inc.id)[:8]}")
 
 
 # --- 2. Daily summary ---------------------------------------------------------------------------
@@ -587,7 +695,8 @@ class ReportType:
 
 
 REPORT_TYPES: dict[str, ReportType] = {r.key: r for r in [
-    ReportType("investigation", "Individual investigation", "One incident: log evidence, root cause, alternatives, checks and fix.", "incident", investigation),
+    ReportType("investigation", "Incident RCA report", "One incident: summary, business impact, timeline, root cause, resolution and prevention.", "incident", investigation,
+               "Business impact needs an SLA on the pipeline; without one it is reported as not measured."),
     ReportType("daily_summary", "Daily summary", "Incidents logged and resolved on one day.", "day", daily_summary),
     ReportType("weekly_operational", "Weekly operational", "Seven days: trend per day, repeating failures, most affected workflows, open critical incidents.", "week", weekly_operational),
     ReportType("monthly_platform_health", "Monthly platform health", "One month compared with the previous one, by platform and category.", "month", monthly_platform_health,
