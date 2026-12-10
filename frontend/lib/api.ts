@@ -403,7 +403,29 @@ export type ErrorPattern = {
   definitions: Record<string, string>;
 };
 
-export type AuthConfig = { local_login: boolean; sso_enabled: boolean; sso_label: string; sso_by_email: boolean };
+export type AuthConfig = {
+  local_login: boolean;
+  sso_enabled: boolean;
+  sso_label: string;
+  sso_by_email: boolean;
+  self_registration: boolean;
+  password_min_length: number;
+};
+
+export type RegistrationRequest = {
+  id: string;
+  email: string;
+  full_name: string;
+  organisation: string;
+  status: "pending" | "approved" | "rejected";
+  ip: string | null;
+  created_at: string;
+  decided_at: string | null;
+  decided_by_email: string | null;
+  decision_note: string;
+  tenant_id: string | null;
+  user_id: string | null;
+};
 
 export type SsoSettings =
   | { configured: false; redirect_uri: string }
@@ -776,6 +798,14 @@ export const api = {
   putSso: (body: Record<string, unknown>) => request<SsoSettings>(`/api/admin/sso`, json(body, "PUT")),
   deleteSso: () => request<void>(`/api/admin/sso`, { method: "DELETE" }),
   testSso: () => request<{ ok: boolean; error: string | null }>(`/api/admin/sso/test`, { method: "POST" }),
+
+  register: (body: { email: string; full_name: string; organisation: string; password: string; confirm_password: string }) =>
+    request<{ status: "received"; message: string }>(`/api/auth/register`, json(body)),
+  listRegistrations: (status = "pending") => request<RegistrationRequest[]>(`/api/admin/registrations?status=${status}`),
+  approveRegistration: (id: string, body: { role: string; tenant_id?: string; new_tenant?: { name: string; slug: string } }) =>
+    request<RegistrationRequest>(`/api/admin/registrations/${id}/approve`, json(body)),
+  rejectRegistration: (id: string, note = "") =>
+    request<RegistrationRequest>(`/api/admin/registrations/${id}/reject`, json({ note })),
 
   listTenants: () => request<Tenant[]>(`/api/admin/tenants`),
   createTenant: (body: { name: string; slug: string }) => request<Tenant>(`/api/admin/tenants`, json(body)),

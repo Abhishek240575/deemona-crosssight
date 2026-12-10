@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { api, Tenant } from "@/lib/api";
 import { getTenantOverride, getToken, goToLogin, Me, setTenantOverride } from "@/lib/auth";
 
-const PUBLIC = ["/login", "/auth/callback"];
+const PUBLIC = ["/login", "/register", "/auth/callback"];
 
 const SessionContext = createContext<{ me: Me | null; refresh: () => Promise<void> }>({
   me: null,

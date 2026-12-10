@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import Tenant, TenantSSO, User
+from ..models import RegistrationRequest, Tenant, TenantSSO, User
 from ..schemas import AuthConfigOut, LoginIn, MeOut, PasswordChangeIn, TenantOut, TokenOut, UserOut
 from ..security import audit, oidc, sso
 from ..security.crypto import EncryptionUnavailable
 from ..security.deps import AuthContext, current_context
+from ..security.password_policy import password_problems, policy_message
 from ..security.passwords import DUMMY_HASH, hash_password, verify_password
 from ..security.rbac import PERMISSIONS, ROLE_LABELS, Role
 from ..security.tokens import create_access_token, read_state, sign_state
@@ -25,9 +26,9 @@ _STATE_COOKIE = "cs_oidc"
 
 
 def check_password_policy(password: str) -> None:
-    n = get_settings().password_min_length
-    if len(password) < n:
-        raise HTTPException(422, f"Passwords must be at least {n} characters.")
+    problems = password_problems(password)
+    if problems:
+        raise HTTPException(422, policy_message(problems))
 
 
 def me_for(user: User, tenant: Tenant) -> MeOut:
@@ -55,7 +56,9 @@ def auth_config(db: Session = Depends(get_db)):
     s = get_settings()
     tenant_sso = db.scalar(select(TenantSSO.id).where(TenantSSO.enabled.is_(True)).limit(1)) is not None
     return AuthConfigOut(local_login=s.local_login_enabled, sso_enabled=s.oidc_enabled or tenant_sso,
-                         sso_label=s.oidc_display_name if s.oidc_enabled else "Single sign-on", sso_by_email=tenant_sso)
+                         sso_label=s.oidc_display_name if s.oidc_enabled else "Single sign-on", sso_by_email=tenant_sso,
+                         self_registration=s.self_registration_enabled and s.local_login_enabled,
+                         password_min_length=s.password_min_length)
 
 
 @router.post("/login", response_model=TokenOut)
@@ -69,7 +72,18 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     generic = HTTPException(401, "Incorrect e-mail or password.")
 
     if user is None:
-        verify_password(body.password, DUMMY_HASH)  # same timing as a wrong password
+        # A self-registration may be waiting for approval. Its status is only revealed to someone who
+        # knows the password chosen at registration, so this does not tell strangers which e-mails exist.
+        reg = db.scalar(select(RegistrationRequest).where(RegistrationRequest.email == email)
+                        .order_by(RegistrationRequest.created_at.desc()).limit(1))
+        # Same timing as a wrong password whether or not a registration exists.
+        if verify_password(body.password, reg.password_hash if reg else DUMMY_HASH) and reg and reg.status != "approved":
+            audit.record_now("auth.login", actor_email=email, outcome="denied",
+                             details={"reason": f"registration_{reg.status}"}, request=request)
+            if reg.status == "pending":
+                raise HTTPException(403, "Your registration is waiting for an administrator to approve it. "
+                                         "You can sign in once it is approved.")
+            raise HTTPException(403, "Your registration was not approved. Contact your administrator.")
         audit.record_now("auth.login", actor_email=email, outcome="failure", details={"reason": "unknown_user"},
                          request=request)
         raise generic

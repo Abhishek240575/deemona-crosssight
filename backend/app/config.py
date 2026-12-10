@@ -72,6 +72,14 @@ class Settings(BaseSettings):
     login_lockout_minutes: int = 15
     local_login_enabled: bool = True
 
+    # Self-registration: anyone can ask for an account from the sign-in page. The request waits
+    # until a Super Administrator approves it and chooses the tenant and role; until then the
+    # person can see nothing. Limits are counted in the database (audit log), not in memory.
+    self_registration_enabled: bool = True
+    registration_per_ip_per_hour: int = 5
+    registration_per_hour: int = 30  # all addresses together; also caps spoofed-address floods
+    registration_max_pending: int = 100  # new requests are refused while this many wait
+
     # First Super Administrator, created at start-up only while no Super Administrator exists.
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""
