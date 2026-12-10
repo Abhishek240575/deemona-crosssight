@@ -75,6 +75,7 @@ def test_push_creates_incident_and_analyses_it(client, fixture_text, fake_claude
 
     jobs = client.get("/api/ingestion/jobs").json()
     assert jobs["total"] == 1 and jobs["items"][0]["token_name"] == "pc-prod"
+    assert jobs["items"][0]["incident_title"] == incident["title"]
     s = client.get("/api/ingestion/summary").json()
     assert s["by_status"] == {"analyzed": 1} and s["budget"]["tokens_used"] == 2000
 

@@ -593,7 +593,58 @@ export type RemediationSettings = {
   notify_repeats: boolean;
 };
 
+export type IngestionJob = {
+  id: string;
+  token_id: string | null;
+  token_name: string | null;
+  incident_title: string | null;
+  filename: string | null;
+  size_bytes: number;
+  source_metadata: Record<string, string>;
+  incident_id: string | null;
+  duplicate_of_incident_id: string | null;
+  status: string;
+  status_label: string;
+  status_detail: string | null;
+  notified_at: string | null;
+  notify_error: string | null;
+  attempts: number;
+  next_attempt_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+};
+
+export type IngestionSummary = {
+  by_status: Record<string, number>;
+  status_labels: Record<string, string>;
+  budget: { month_start: string; tokens_used: number; monthly_token_limit: number; remaining: number; exhausted: boolean };
+  max_bytes: number;
+  rate_per_minute: number;
+  dedupe_hours: number;
+  analysis_enabled: boolean;
+  api_url?: string;
+};
+
+export type IngestionToken = {
+  id: string;
+  name: string;
+  token_prefix: string;
+  created_by_email: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  revoked_by_email: string | null;
+};
+
 export const api = {
+  ingestionSummary: () => request<IngestionSummary>(`/api/ingestion/summary`),
+  ingestionJobs: (params: Record<string, string>) =>
+    request<{ items: IngestionJob[]; total: number }>(`/api/ingestion/jobs?${new URLSearchParams(params)}`),
+  retryIngestion: (id: string) => request<IngestionJob>(`/api/ingestion/jobs/${id}/retry`, { method: "POST" }),
+  ingestionTokens: () => request<IngestionToken[]>(`/api/ingestion/tokens`),
+  createIngestionToken: (name: string) =>
+    request<IngestionToken & { token: string }>(`/api/ingestion/tokens`, json({ name })),
+  revokeIngestionToken: (id: string) => request<IngestionToken>(`/api/ingestion/tokens/${id}/revoke`, { method: "POST" }),
   listIncidents: (params: Record<string, string>) =>
     request<{ items: IncidentSummary[]; total: number }>(`/api/incidents?${new URLSearchParams(params)}`),
   getIncident: (id: string) => request<IncidentDetail>(`/api/incidents/${id}`),

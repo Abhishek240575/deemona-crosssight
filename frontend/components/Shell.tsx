@@ -8,13 +8,14 @@ import { can, clearSession } from "@/lib/auth";
 
 type Status = "live" | "next" | "later";
 
-// The 12 sections. `status` is shown in the sidebar so nobody mistakes a placeholder for a feature.
+// The sections. `status` is shown in the sidebar so nobody mistakes a placeholder for a feature.
 export const SECTIONS: { href: string; label: string; status: Status; perm?: string }[] = [
   { href: "/", label: "Overview", status: "live" },
   { href: "/incidents", label: "Incidents", status: "live" },
   { href: "/investigations", label: "Investigations", status: "live" },
   { href: "/pipelines", label: "Pipelines", status: "live" },
   { href: "/integrations", label: "Integrations", status: "live" },
+  { href: "/ingestion", label: "Automatic Ingestion", status: "live", perm: "incidents:read" },
   { href: "/intelligence", label: "Incident Intelligence", status: "live" },
   { href: "/sla", label: "SLA & Business Impact", status: "live" },
   { href: "/remediation", label: "Remediation", status: "live" },

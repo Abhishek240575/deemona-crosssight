@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import IngestionJob, IngestionToken
+from ..models import Incident, IngestionJob, IngestionToken
 from ..security import audit
 from ..security.deps import AuthContext, require
 from ..security.ingest_tokens import IngestContext, display_prefix, hash_token, ingest_context, new_token
@@ -61,6 +61,7 @@ class JobOut(BaseModel):
     id: uuid.UUID
     token_id: uuid.UUID | None
     token_name: str | None = None
+    incident_title: str | None = None
     filename: str | None
     size_bytes: int
     source_metadata: dict[str, Any]
@@ -235,7 +236,14 @@ def list_jobs(status: str | None = None, limit: int = Query(50, ge=1, le=200), o
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     jobs = db.scalars(stmt.order_by(IngestionJob.created_at.desc()).limit(limit).offset(offset)).all()
     names = dict(db.execute(select(IngestionToken.id, IngestionToken.name).where(IngestionToken.tenant_id == ctx.tenant_id)).all())
-    return JobList(items=[_job_out(j, names) for j in jobs], total=total)
+    ids = [j.incident_id for j in jobs if j.incident_id]
+    titles = dict(db.execute(select(Incident.id, Incident.title).where(Incident.tenant_id == ctx.tenant_id, Incident.id.in_(ids))).all()) if ids else {}
+    items = []
+    for j in jobs:
+        out = _job_out(j, names)
+        out.incident_title = titles.get(j.incident_id)
+        items.append(out)
+    return JobList(items=items, total=total)
 
 
 @router.post("/api/ingestion/jobs/{job_id}/retry", response_model=JobOut)
