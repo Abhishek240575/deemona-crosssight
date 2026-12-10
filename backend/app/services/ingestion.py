@@ -232,6 +232,7 @@ def process_job(db: Session, job_id: uuid.UUID, call: ModelCall | None = None) -
         _finish(job, "budget_exhausted", f"This month's automatic-analysis budget ({b['monthly_token_limit']:,} tokens) is used up. "
                                         "Press Analyse on the incident to run it by hand.")
         db.commit()
+        notify(db, job)
         return job
 
     analysis = run_analysis(db, incident.id, call=call, purpose=PURPOSE)
@@ -249,7 +250,20 @@ def process_job(db: Session, job_id: uuid.UUID, call: ModelCall | None = None) -
     else:
         _finish(job, "failed", analysis.error)
     db.commit()
+    notify(db, job)
     return job
+
+
+def notify(db: Session, job: IngestionJob) -> None:
+    """Post the outcome to the tenant's support channel when it asked for it (app/services/ingest_notify.py)."""
+    from . import ingest_notify
+
+    if job.status in ingest_notify.FINAL:
+        try:
+            ingest_notify.send(db, job.id)
+        except Exception:  # a notification problem must never undo or block the investigation
+            log.exception("Notification for ingestion job %s failed", job.id)
+            db.rollback()
 
 
 def run_due(limit: int = 5, call: ModelCall | None = None, job_id: uuid.UUID | None = None) -> int:
@@ -274,6 +288,7 @@ def run_now(job_id: uuid.UUID) -> None:
 
 def retry(db: Session, job: IngestionJob) -> None:
     job.status, job.status_detail, job.attempts = "queued", None, 0
+    job.notified_at, job.notify_error = None, None
     job.next_attempt_at, job.lease_until, job.completed_at = now(), None, None
 
 

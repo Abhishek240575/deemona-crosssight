@@ -28,6 +28,8 @@ CHANNELS = ("support", "escalation", "ticket")
 
 def _settings_out(cfg: RemediationSettings | None) -> dict[str, Any]:
     return {"webhook_format": cfg.webhook_format if cfg else "generic",
+            "notify_auto_investigations": bool(cfg and cfg.notify_auto_investigations),
+            "notify_repeats": bool(cfg and cfg.notify_repeats),
             **{f"{c}_webhook_set": bool(cfg and getattr(cfg, f"{c}_webhook_ciphertext")) for c in CHANNELS}}
 
 
@@ -37,6 +39,9 @@ class SettingsIn(BaseModel):
     support_webhook_url: str | None = Field(None, max_length=2000)
     escalation_webhook_url: str | None = Field(None, max_length=2000)
     ticket_webhook_url: str | None = Field(None, max_length=2000)
+    # None keeps the stored value.
+    notify_auto_investigations: bool | None = None
+    notify_repeats: bool | None = None
 
 
 @router.get("/settings")
@@ -55,6 +60,11 @@ def put_settings(body: SettingsIn, ctx: AuthContext = Depends(require(Perm.REMED
     if cfg.webhook_format != body.webhook_format:
         changes["webhook_format"] = body.webhook_format
     cfg.webhook_format = body.webhook_format
+    for flag in ("notify_auto_investigations", "notify_repeats"):
+        value = getattr(body, flag)
+        if value is not None and bool(getattr(cfg, flag)) != value:
+            setattr(cfg, flag, value)
+            changes[flag] = "on" if value else "off"
     for c in CHANNELS:
         url = getattr(body, f"{c}_webhook_url")
         if url is None:
