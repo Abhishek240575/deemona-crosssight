@@ -3,8 +3,8 @@
 An ETL server sends the log of a failed session, workflow or task to CrossSight. CrossSight creates
 the incident at once, and investigates it in the background. Nobody has to upload a file.
 
-Ready-made sender scripts for PowerCenter and IICS come in a follow-up change. This page describes the
-API they use, so you can also call it from any scheduler or script.
+For PowerCenter, use the ready-made sender scripts and setup steps in [etl-senders.md](etl-senders.md).
+This page describes the API they use, so you can also call it from any scheduler or script.
 
 ## 1. Create an ingestion token
 
