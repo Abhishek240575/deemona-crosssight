@@ -123,6 +123,7 @@ export default function IntelligencePage() {
             </div>
             <div className="panel">
               <h2>Most frequent error codes</h2>
+              <p className="note">Click a code for its trend, affected jobs, systems and owner. <Link href={`/intelligence/patterns?days=${days}`}>All repeated codes, including database codes</Link></p>
               {data.error_codes.length === 0 ? (
                 <p className="muted">No error codes recorded in this period.</p>
               ) : (
@@ -131,7 +132,7 @@ export default function IntelligencePage() {
                   <tbody>
                     {data.error_codes.map((c) => (
                       <tr key={`${c.platform}-${c.code}`}>
-                        <td><Link href={`/incidents?q=${encodeURIComponent(c.code)}`}><code>{c.code}</code></Link></td>
+                        <td><Link href={`/intelligence/patterns?${new URLSearchParams({ code: c.code, days: String(days) })}`}><code>{c.code}</code></Link></td>
                         <td>{c.platform}</td>
                         <td>{int(c.n)}</td>
                         <td><Change earlier={c.earlier} recent={c.recent} /></td>

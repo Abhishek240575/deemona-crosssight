@@ -126,6 +126,8 @@ _FACT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("mapping", re.compile(r"\bmapping \[([^\]]+)\]", re.IGNORECASE)),
     ("mapping", re.compile(r"^Mapping\s*[:=]\s*\[?([\w.$-]+)")),
     ("integration_service", re.compile(r"Integration Service:?\s*\[([^\]]+)\]")),
+    ("connection", re.compile(r"Database connection \[([^\]]+)\]")),
+    ("connection", re.compile(r"\bConnection(?: name)?\s*[:=]?\s*\[([^\]]+)\]")),
     ("task", re.compile(r"(?:Mapping task|Taskflow|Task) name:?\s*\[([^\]]+)\]")),
     ("task", re.compile(r"\b(?:Mapping task|Taskflow)\s+\[?([A-Za-z][\w.$-]*)\]?\s+(?:started|starting|initiali[sz])", re.IGNORECASE)),
     ("secure_agent", re.compile(r"Secure Agent:?\s*\[?([\w.-]+)\]?")),

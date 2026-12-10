@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..security.deps import AuthContext, require
 from ..security.rbac import Perm
+from ..services import patterns
 
 router = APIRouter(prefix="/api", tags=["insights"])
 
@@ -270,3 +271,30 @@ def intelligence(
             f"Trends compare the first and second halves of the last {days} days.",
         ],
     }
+
+
+# --- Pattern intelligence ----------------------------------------------------------------------------
+
+@router.get("/intelligence/patterns")
+def list_error_patterns(
+    days: int = Query(60, ge=7, le=730),
+    ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
+    db: Session = Depends(get_db),
+):
+    """Error codes that occurred in two or more incidents in the period."""
+    return {"window": {"days": days}, "items": patterns.list_patterns(db, ctx.tenant_id, days),
+            "definitions": patterns.DEFINITIONS}
+
+
+@router.get("/intelligence/patterns/detail")
+def error_pattern_detail(
+    code: str = Query(..., min_length=1, max_length=200),
+    days: int = Query(60, ge=7, le=730),
+    ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
+    db: Session = Depends(get_db),
+):
+    """Frequency trend, affected jobs, affected systems and recurring owner of one error code."""
+    d = patterns.pattern_detail(db, ctx.tenant_id, code.strip(), days)
+    if d is None:
+        raise HTTPException(404, f"{code.strip()} did not occur in the last {days} days.")
+    return d

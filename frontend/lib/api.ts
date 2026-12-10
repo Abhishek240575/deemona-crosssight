@@ -351,6 +351,51 @@ export type Intelligence = {
   notes: string[];
 };
 
+export type ErrorPatternRow = {
+  code: string; n: number; recent: number; earlier: number; open: number; jobs: number; platforms: string[];
+  seen_as_primary_code: boolean; first_seen: string; last_seen: string; change: "rising" | "falling" | "steady";
+};
+
+export type ErrorPattern = {
+  code: string;
+  window: { days: number; since: string; until: string; half: string };
+  occurrences: number;
+  truncated: boolean;
+  as_primary_code: number;
+  as_underlying_code: number;
+  open: number;
+  resolved: number;
+  first_seen: string;
+  last_seen: string;
+  trend: {
+    bucket_days: number;
+    series: { day: string; occurrences: number }[];
+    earlier: number;
+    recent: number;
+    change: "rising" | "falling" | "steady";
+    busiest_bucket: { day: string; occurrences: number } | null;
+    median_days_between: number | null;
+  };
+  platforms: { platform: string; incidents: number }[];
+  affected_jobs: {
+    platform: string; pipeline: string | null; incidents: number; open: number; sessions: string[]; mappings: string[];
+    folders: string[]; last_seen: string; latest_incident_id: string; business_owner: string | null;
+    business_service: string | null; criticality: string | null; has_sla: boolean;
+  }[];
+  affected_systems: { kind: string; name: string; incidents: number }[];
+  business_services: { service: string; incidents: number }[];
+  owners: { owner: string; email: string | null; pipelines: string[]; incidents: number }[];
+  recurring_owner: { owner: string; email: string | null; pipelines: string[]; incidents: number } | null;
+  incidents_without_owner: number;
+  fixes: { incident_id: string; title: string; resolved_at: string; fix: string }[];
+  occurrences_after_last_fix: number | null;
+  incidents: {
+    id: string; title: string; status: string; severity: string | null; platform: string; pipeline: string | null;
+    created_at: string; primary_error_code: string | null;
+  }[];
+  definitions: Record<string, string>;
+};
+
 export type AuthConfig = { local_login: boolean; sso_enabled: boolean; sso_label: string; sso_by_email: boolean };
 
 export type SsoSettings =
@@ -713,6 +758,10 @@ export const api = {
   pipelineDetail: (name: string, platform: string, days: number) =>
     request<PipelineDetail>(`/api/pipelines/detail?${new URLSearchParams({ name, platform, days: String(days) })}`),
   intelligence: (days: number) => request<Intelligence>(`/api/intelligence?days=${days}`),
+  errorPatterns: (days: number) =>
+    request<{ window: { days: number }; items: ErrorPatternRow[]; definitions: Record<string, string> }>(`/api/intelligence/patterns?days=${days}`),
+  errorPattern: (code: string, days: number) =>
+    request<ErrorPattern>(`/api/intelligence/patterns/detail?${new URLSearchParams({ code, days: String(days) })}`),
   slaPolicies: () => request<SlaPolicy[]>(`/api/sla/policies`),
   createSlaPolicy: (body: SlaPolicyIn) => request<SlaPolicy>(`/api/sla/policies`, json(body)),
   updateSlaPolicy: (id: string, body: SlaPolicyIn) => request<SlaPolicy>(`/api/sla/policies/${id}`, json(body, "PUT")),
