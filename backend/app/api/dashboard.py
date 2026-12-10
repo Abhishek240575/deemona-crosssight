@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..security.deps import AuthContext, require
 from ..security.rbac import Perm
+from ..services import executive
 from ..services import sla as sla_service
 from ..services.pricing import PRICES_CHECKED, estimate_usd, price_table
 
@@ -316,3 +317,15 @@ def ai_usage(
                     "fast mode, batch discounts and taxes. Your Anthropic invoice is the authoritative figure.",
         },
     }
+
+
+@router.get("/executive")
+def executive_dashboard(
+    view: str = Query("cio", pattern="^(cio|platform|operations)$"),
+    days: int = Query(90, ge=7, le=365),
+    ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
+    db: Session = Depends(get_db),
+):
+    """Role views for the CIO, the Data Platform Head and the Operations Head. AI cost is included
+    only for roles allowed to see AI usage."""
+    return executive.build(db, ctx.tenant_id, view, days, include_cost=ctx.can(Perm.USAGE_READ))

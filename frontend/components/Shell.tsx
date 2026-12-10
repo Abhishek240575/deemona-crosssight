@@ -11,6 +11,7 @@ type Status = "live" | "next" | "later";
 // The sections. `status` is shown in the sidebar so nobody mistakes a placeholder for a feature.
 export const SECTIONS: { href: string; label: string; status: Status; perm?: string }[] = [
   { href: "/", label: "Overview", status: "live" },
+  { href: "/executive", label: "Executive Dashboards", status: "live" },
   { href: "/incidents", label: "Incidents", status: "live" },
   { href: "/investigations", label: "Investigations", status: "live" },
   { href: "/pipelines", label: "Pipelines", status: "live" },

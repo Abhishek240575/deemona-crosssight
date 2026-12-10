@@ -590,6 +590,47 @@ export type SlaSummary = {
   definitions: Record<string, string>;
 };
 
+export type Change = { value: number | null; previous: number | null; delta: number | null; pct: number | null };
+export type ExecView = "cio" | "platform" | "operations";
+export type SlaPipelineRow = SlaSummary["pipelines"][number];
+
+export type Executive = {
+  view: ExecView;
+  title: string;
+  window: { days: number; since: string; until: string; previous_since: string };
+  headline: {
+    incidents: Change; critical_high: Change; mttd_minutes: Change; mttr_minutes: Change;
+    sla_breaches: Change | null; sla_compliance_pct: Change | null; recovered_before_deadline: Change | null;
+    repeat_rate_pct: Change;
+  };
+  sla: {
+    configured_slas: number; compliance_pct: number | null; met: number; breached: number; unknown: number;
+    recovered_before_deadline: number; mttd: MinuteStats; mttr: MinuteStats & { using_resolved_time: number };
+    repeat_failures: { n: number; rate_pct: number | null; lookback_days: number }; incidents_without_failure_time: number;
+  };
+  failure_trend: { day: string; created: number; resolved: number; critical_high: number }[];
+  top_recurring_causes: { cause: string; incidents: number; distinct_failures: number; open: number }[];
+  top_recurring_codes: ErrorPatternRow[];
+  definitions: Record<string, string>;
+  not_measured: { metric: string; reason: string }[];
+  business_impact?: {
+    breaches_by_owner: { owner: string; breaches: number; services: string[]; pipelines: string[] }[];
+    pipelines_failed: Change;
+  };
+  ai_cost?: { current: { calls: number; estimated_cost_usd: number; unpriced_calls: number; note: string }; previous: { calls: number; estimated_cost_usd: number } };
+  by_platform?: { platform: string; incidents: number; open: number; distinct_failures: number; pipelines: number }[];
+  repeat_pipelines?: SlaPipelineRow[];
+  root_cause_quality?: { evidence_status: string; incidents: number }[];
+  fix_coverage?: { repeating_failures: number; with_recorded_fix: number };
+  now?: {
+    open: number; open_critical_high: number; open_over_24h: number; open_over_7d: number; not_investigated: number;
+    sla_breached_open: number; sla_at_risk: number; escalations_due: number; awaiting_approval: number;
+  };
+  at_risk?: SlaItem[];
+  by_source?: { source: string; incidents: number }[];
+  mttr_by_pipeline?: SlaPipelineRow[];
+};
+
 export type RemediationType = "notify_support" | "create_ticket" | "escalate" | "verify_configuration" | "retry_job";
 
 export type RemediationAction = {
@@ -758,6 +799,7 @@ export const api = {
   pipelineDetail: (name: string, platform: string, days: number) =>
     request<PipelineDetail>(`/api/pipelines/detail?${new URLSearchParams({ name, platform, days: String(days) })}`),
   intelligence: (days: number) => request<Intelligence>(`/api/intelligence?days=${days}`),
+  executive: (view: ExecView, days: number) => request<Executive>(`/api/dashboard/executive?view=${view}&days=${days}`),
   errorPatterns: (days: number) =>
     request<{ window: { days: number }; items: ErrorPatternRow[]; definitions: Record<string, string> }>(`/api/intelligence/patterns?days=${days}`),
   errorPattern: (code: string, days: number) =>
