@@ -30,7 +30,7 @@ function Settings() {
   }, []);
   if (!s) return err ? <div className="banner err">{err}</div> : null;
 
-  const save = async (extra: Record<string, string> = {}) => {
+  const save = async (extra: Record<string, string | boolean> = {}) => {
     setMsg(null); setErr(null);
     try {
       const body: Record<string, unknown> = { webhook_format: fmt, ...extra };
@@ -83,6 +83,19 @@ function Settings() {
         </tbody>
       </table>
       <button style={{ marginTop: 8 }} onClick={() => save()}>Save</button>
+      <h3 style={{ marginTop: 16 }}>Automatic investigations</h3>
+      <p className="note">Post what CrossSight found to the support webhook when a log pushed by an ETL server, or a failed IICS run
+        found by automatic import, has been investigated: the quoted log line, the root cause with its evidence status, and the first step.</p>
+      <label className="row" style={{ gap: 6 }}>
+        <input type="checkbox" checked={s.notify_auto_investigations} disabled={!s.support_webhook_set}
+               onChange={(e) => save({ notify_auto_investigations: e.target.checked })} />
+        Notify the support webhook after each automatic investigation{!s.support_webhook_set && <span className="note"> (set a support webhook first)</span>}
+      </label>
+      <label className="row" style={{ gap: 6 }}>
+        <input type="checkbox" checked={s.notify_repeats} disabled={!s.notify_auto_investigations}
+               onChange={(e) => save({ notify_repeats: e.target.checked })} />
+        Also notify when the same error repeats within 24 hours (not analysed again)
+      </label>
     </div>
   );
 }

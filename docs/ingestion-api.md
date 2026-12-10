@@ -81,6 +81,35 @@ People with access to incidents see every pushed log and its status at `GET /api
 `POST /api/ingestion/jobs/{id}/retry`. Token creation, revocation, every received log, duplicate
 deliveries, refused tokens, rate limiting and retries are in the audit log.
 
+## Notify Slack or Teams when an investigation finishes
+
+Remediation > Delivery settings: set the **support webhook** (Slack incoming webhook, Microsoft Teams
+workflow webhook or generic JSON), then tick **Notify the support webhook after each automatic
+investigation**. Each pushed log or polled IICS failure then produces one message when it reaches its
+final state, evidence first:
+
+```
+[CrossSight] s_m_LOAD_DIM_CUSTOMER failed: ORA-00001 database constraint
+Pipeline: wf_DAILY_CUSTOMER_LOAD / s_m_LOAD_DIM_CUSTOMER (powercenter, PROD)
+Log line 11: ORA-00001: unique constraint (DW.PK_DIM_CUSTOMER) violated
+Root cause (confirmed by the log): Rows inserted into DIM_CUSTOMER duplicate an existing CUSTOMER_KEY ...
+First step: Deduplicate in the mapping (risk medium, needs approval)
+Severity: high
+https://<your CrossSight>/incidents/...
+```
+
+* Failed investigations and a used-up budget are announced too, with the reason.
+* A repeat of an error analysed in the last 24 hours (not analysed again) is announced only if
+  **Also notify when the same error repeats** is ticked; the message links the earlier incident and its
+  root cause.
+* Transient Claude failures that will be retried are not announced; the final result is.
+* Each job is announced once. If the webhook fails, the error is shown on the ingestion job and in the
+  audit log (`ingest.notify_failed`); the investigation itself is unaffected.
+* The generic JSON format adds `event: crosssight.auto_investigation`, `status`, `incident_id`,
+  `error_code`, `root_cause`, `evidence_status` and `severity` for automation.
+* Messages contain the quoted log line and the root cause. Send them only to a channel whose members may
+  see that information.
+
 ## Hosting notes
 
 * Investigations run in a worker thread inside the API process (no extra service, no Redis). Jobs live in

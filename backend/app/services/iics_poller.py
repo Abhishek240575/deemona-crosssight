@@ -131,6 +131,8 @@ def poll_connector(db: Session, connector_id: uuid.UUID) -> dict:
                                     details={"ingestion_id": str(job.id), "status": job.status, "log_id": e.id,
                                              "task": e.object_name, "run_id": e.run_id})
                     db.commit()
+                    if job.status == "duplicate_skipped":
+                        ingestion.notify(db, job)
     except (IICSError, EncryptionUnavailable) as exc:
         errors.insert(0, str(exc))
     except Exception as exc:  # network errors and the like: record and try again next time

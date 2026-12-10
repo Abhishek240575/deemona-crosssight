@@ -32,7 +32,7 @@ from ..security import audit
 from ..security.deps import AuthContext, require
 from ..security.ingest_tokens import IngestContext, display_prefix, hash_token, ingest_context, new_token
 from ..security.rbac import Perm
-from ..services import ingestion
+from ..services import ingest_notify, ingestion
 from .incidents import decode_log
 
 router = APIRouter(tags=["ingestion"])
@@ -69,6 +69,8 @@ class JobOut(BaseModel):
     status: str
     status_label: str = ""
     status_detail: str | None
+    notified_at: datetime | None = None
+    notify_error: str | None = None
     attempts: int
     next_attempt_at: datetime | None
     completed_at: datetime | None
@@ -193,6 +195,8 @@ async def push_log(
         db.commit()
         if job.status == "queued":
             background.add_task(ingestion.run_now, job.id)
+        elif job.status == "duplicate_skipped":
+            background.add_task(ingest_notify.notify_job, job.id)
     else:
         audit.record_as(db, "ingest.duplicate_delivery", tenant_id=ctx.tenant_id, actor=actor, request=ctx.request,
                         target_type="ingestion_job", target_id=job.id)

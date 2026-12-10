@@ -327,6 +327,10 @@ class RemediationSettings(Base):
     support_webhook_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     escalation_webhook_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     ticket_webhook_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Post the result of every automatic investigation (pushed or polled logs) to the support webhook.
+    notify_auto_investigations: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Also post when a received failure repeats an error analysed in the last 24 hours (not re-analysed).
+    notify_repeats: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
@@ -470,6 +474,8 @@ class IngestionJob(Base):
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notify_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

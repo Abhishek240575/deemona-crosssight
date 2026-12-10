@@ -589,6 +589,8 @@ export type RemediationSettings = {
   support_webhook_set: boolean;
   escalation_webhook_set: boolean;
   ticket_webhook_set: boolean;
+  notify_auto_investigations: boolean;
+  notify_repeats: boolean;
 };
 
 export const api = {
