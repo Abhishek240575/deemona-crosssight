@@ -8,6 +8,7 @@ Endpoints used (Informatica "REST API Reference > Platform REST API version 2 re
   POST {login_url}/ma/api/v2/user/logout
   POST {serverUrl}/api/v2/job                                   -> start a task (remediation retry, after approval)
   GET  {serverUrl}/api/v2/activity/activityLog?taskId=&runId=    -> the result of that run (post-action verification)
+  GET  {serverUrl}/api/v2/activity/activityLog?taskId=&rowLimit=  -> recent runs of one task (copilot: last successful run)
 
 Starting a job is documented for task types DMASK, DRS, DSS, MTT, PCS and WORKFLOW (linear
 taskflow) only; CrossSight offers retry for exactly those and nothing else.
@@ -168,6 +169,12 @@ class IICSClient:
         if r.status_code != 200:
             raise IICSError(f"IICS POST /api/v2/job failed with HTTP {r.status_code}: {_short(r.text)}")
         return r.json()
+
+    def list_task_runs(self, task_id: str, row_limit: int = 50) -> list[ActivityEntry]:
+        """Recent completed runs of one task, successful and failed, newest first."""
+        r = self._get("/api/v2/activity/activityLog", params={"taskId": task_id, "rowLimit": min(row_limit, 200)})
+        data = r.json()
+        return [_entry(d) for d in (data if isinstance(data, list) else [data]) if d]
 
     def find_run(self, task_id: str, run_id: str) -> ActivityEntry | None:
         """The completed activity log entry of a run, or None while it is still running."""

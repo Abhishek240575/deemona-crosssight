@@ -177,3 +177,5 @@ button.as-del { flex: 0; color: var(--muted); }
 @media (max-width: 800px) { .as-layout { grid-template-columns: 1fr; } }
 .delta-good { color: #15803d; font-weight: 600; }
 .delta-bad { color: #b91c1c; font-weight: 600; }
+.copilot-msgs { max-height: 520px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.copilot .as-msg { font-size: 13px; }
