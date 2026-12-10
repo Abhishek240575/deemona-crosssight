@@ -17,7 +17,7 @@ from app.connectors.iics import IICSClient
 from .conftest import auth_headers, create_tenant, create_user
 from .fakes import fake_analysis
 
-PASSWORD = "correct horse battery staple"
+PASSWORD = "correct horse battery staple 42!"
 
 
 @pytest.fixture(autouse=True)
@@ -100,9 +100,13 @@ def test_change_password(client):
     h = auth_headers(uid)
     assert client.post("/api/auth/password", json={"current_password": "nope", "new_password": "x" * 12}, headers=h).status_code == 403
     assert client.post("/api/auth/password", json={"current_password": PASSWORD, "new_password": "short"}, headers=h).status_code == 422
-    assert client.post("/api/auth/password", json={"current_password": PASSWORD, "new_password": "n" * 14}, headers=h).status_code == 204
+    # Long enough but no number or symbol: the same rule as self-registration applies.
+    r = client.post("/api/auth/password", json={"current_password": PASSWORD, "new_password": "n" * 14}, headers=h)
+    assert r.status_code == 422 and "number" in r.json()["detail"] and "symbol" in r.json()["detail"]
+    new = "new-Password-2026"
+    assert client.post("/api/auth/password", json={"current_password": PASSWORD, "new_password": new}, headers=h).status_code == 204
     assert client.get("/api/auth/me", headers=h).status_code == 401  # old token revoked
-    assert client.post("/api/auth/login", json={"email": "pw@acme.example.com", "password": "n" * 14}).status_code == 200
+    assert client.post("/api/auth/login", json={"email": "pw@acme.example.com", "password": new}).status_code == 200
 
 
 # --- Tenant isolation ---------------------------------------------------------------------------

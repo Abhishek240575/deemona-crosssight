@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import admin, assistant, audit_logs, auth, connectors, dashboard, incidents, ingest, insights, remediation, reports, sla, sso
+from .api import (admin, assistant, audit_logs, auth, connectors, dashboard, incidents, ingest, insights, registrations,
+                  remediation, reports, sla, sso)
 from .config import get_settings
 from .db import init_db
 
@@ -31,6 +32,7 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],
 )
 app.include_router(auth.router)
+app.include_router(registrations.router)
 app.include_router(admin.router)
 app.include_router(sso.router)
 app.include_router(audit_logs.router)

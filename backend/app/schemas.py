@@ -294,6 +294,56 @@ class AuthConfigOut(BaseModel):
     sso_enabled: bool
     sso_label: str
     sso_by_email: bool = False  # tenant providers exist: ask for the work e-mail to pick one
+    self_registration: bool = False  # people may request an account from the sign-in page
+    password_min_length: int = 12
+
+
+class RegisterIn(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=200)
+    organisation: str = Field(default="", max_length=200)
+    password: str = Field(min_length=1, max_length=500, repr=False)
+    confirm_password: str = Field(min_length=1, max_length=500, repr=False)
+
+
+class RegisterOut(BaseModel):
+    status: Literal["received"] = "received"
+    message: str
+
+
+class RegistrationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    full_name: str
+    organisation: str
+    status: str
+    ip: str | None
+    created_at: datetime
+    decided_at: datetime | None
+    decided_by_email: str | None
+    decision_note: str
+    tenant_id: uuid.UUID | None
+    user_id: uuid.UUID | None
+
+
+class RegistrationApproveIn(BaseModel):
+    # Exactly one: an existing tenant, or a new one created for this person.
+    tenant_id: uuid.UUID | None = None
+    new_tenant: TenantIn | None = None
+    # Super Administrator is never granted through a registration.
+    role: Literal["tenant_admin", "data_engineering_analyst", "etl_operations_operator", "read_only_auditor"]
+
+    @model_validator(mode="after")
+    def _one_tenant(self):
+        if (self.tenant_id is None) == (self.new_tenant is None):
+            raise ValueError("Choose an existing tenant or a new tenant, not both.")
+        return self
+
+
+class RegistrationRejectIn(BaseModel):
+    note: str = Field(default="", max_length=500)
 
 
 class AuditOut(BaseModel):

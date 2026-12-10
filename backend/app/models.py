@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -94,7 +95,37 @@ class AuditLog(Base):
     user_agent: Mapped[str | None] = mapped_column(String(400), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    __table_args__ = (Index("ix_audit_logs_tenant_created", "tenant_id", "created_at"),)
+    __table_args__ = (Index("ix_audit_logs_tenant_created", "tenant_id", "created_at"),
+                      Index("ix_audit_logs_action_created", "action", "created_at"))
+
+
+class RegistrationRequest(Base):
+    """Someone asked for an account from the sign-in page. It is not a user: it has no tenant,
+    role or token until a Super Administrator approves it, which creates the user with the
+    password chosen here. Rejected and approved requests are kept as a record."""
+
+    __tablename__ = "registration_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    email: Mapped[str] = mapped_column(String(320), index=True)  # stored lower-case
+    full_name: Mapped[str] = mapped_column(String(200), default="")
+    organisation: Mapped[str] = mapped_column(String(200), default="")
+    password_hash: Mapped[str] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|approved|rejected
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    decision_note: Mapped[str] = mapped_column(String(500), default="")
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tenants.id"), nullable=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+    __table_args__ = (
+        # One open request per e-mail address.
+        Index("uq_registration_requests_pending_email", "email", unique=True,
+              postgresql_where=text("status = 'pending'")),
+    )
 
 
 class Connector(Base):

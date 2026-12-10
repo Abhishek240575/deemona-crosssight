@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api, AuthConfig } from "@/lib/api";
@@ -61,7 +62,11 @@ function LoginForm() {
           <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
         </form>
       )}
-      <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>Accounts are created by your administrator.</p>
+      <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>
+        {config?.self_registration
+          ? <>New to CrossSight? <Link href="/register">Create an account</Link></>
+          : "Accounts are created by your administrator."}
+      </p>
     </div>
   );
 }

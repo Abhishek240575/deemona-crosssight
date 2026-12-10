@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useSession } from "@/components/Session";
+import { PasswordRules } from "@/components/PasswordRules";
 import { SsoSettings } from "@/components/SsoSettings";
-import { api, Tenant, User } from "@/lib/api";
+import { api, RegistrationRequest, Tenant, User } from "@/lib/api";
 import { can, ROLE_LABELS } from "@/lib/auth";
 
 const fmt = (s: string | null) => (s ? new Date(s).toLocaleString() : "never");
@@ -57,7 +58,7 @@ function Users() {
                         {u.is_active ? "Deactivate" : "Reactivate"}
                       </button>
                       <button className="secondary" onClick={() => {
-                        const p = window.prompt(`New password for ${u.email} (at least 12 characters):`);
+                        const p = window.prompt(`New password for ${u.email} (at least 12 characters, with a letter, a number and a symbol):`);
                         if (p) run(() => api.setUserPassword(u.id, p), `Password set for ${u.email}. Their sessions were signed out.`);
                       }}>Set password</button>
                     </div>
@@ -136,6 +137,89 @@ function Tenants() {
   );
 }
 
+const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
+
+function Registrations() {
+  const [rows, setRows] = useState<RegistrationRequest[]>([]);
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  // Per request: where the person goes ("new" or a tenant id) and which role they get.
+  const [choice, setChoice] = useState<Record<string, { tenant: string; name: string; slug: string; role: string }>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const load = () => {
+    api.listRegistrations().then(setRows).catch((e) => setErr((e as Error).message));
+    api.listTenants().then(setTenants).catch(() => {});
+  };
+  useEffect(() => { load(); }, []);
+
+  const pick = (r: RegistrationRequest) =>
+    choice[r.id] ?? { tenant: "", name: r.organisation, slug: slugify(r.organisation), role: "read_only_auditor" };
+  const update = (r: RegistrationRequest, patch: Partial<ReturnType<typeof pick>>) => setChoice({ ...choice, [r.id]: { ...pick(r), ...patch } });
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setErr(null);
+    setMsg(null);
+    try { await fn(); setMsg(ok); load(); } catch (e) { setErr((e as Error).message); }
+  };
+
+  return (
+    <div className="panel">
+      <h2>Registration requests</h2>
+      <p className="muted">
+        People who signed up on the registration page. They cannot sign in or see any data until you approve them.
+        Choose the tenant they belong to (or create a new, empty one for them) and the least role they need.
+      </p>
+      {err && <div className="banner err">{err}</div>}
+      {msg && <div className="banner info">{msg}</div>}
+      {rows.length === 0 ? <p className="muted">No requests are waiting.</p> : (
+        <table>
+          <thead><tr><th>Person</th><th>Organisation</th><th>Requested</th><th>Tenant</th><th>Role</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((r) => {
+              const c = pick(r);
+              return (
+                <tr key={r.id}>
+                  <td>{r.full_name || "—"}<div className="muted" style={{ fontSize: 12 }}>{r.email}</div></td>
+                  <td>{r.organisation || <span className="muted">not given</span>}</td>
+                  <td className="muted">{fmt(r.created_at)}{r.ip && <div style={{ fontSize: 12 }}>from {r.ip}</div>}</td>
+                  <td>
+                    <select value={c.tenant} onChange={(e) => update(r, { tenant: e.target.value })}>
+                      <option value="">Choose…</option>
+                      <option value="new">New tenant…</option>
+                      {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                    {c.tenant === "new" && (
+                      <div className="inline-form" style={{ marginTop: 6 }}>
+                        <input placeholder="Organisation name" value={c.name} onChange={(e) => update(r, { name: e.target.value })} />
+                        <input placeholder="short-name" value={c.slug} onChange={(e) => update(r, { slug: e.target.value.toLowerCase() })} />
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <select value={c.role} onChange={(e) => update(r, { role: e.target.value })}>
+                      {Object.keys(ROLE_LABELS).filter((k) => k !== "super_admin").map((k) => <option key={k} value={k}>{ROLE_LABELS[k]}</option>)}
+                    </select>
+                  </td>
+                  <td>
+                    <div className="row">
+                      <button disabled={!c.tenant} onClick={() => run(() => api.approveRegistration(r.id, c.tenant === "new"
+                        ? { role: c.role, new_tenant: { name: c.name, slug: c.slug } }
+                        : { role: c.role, tenant_id: c.tenant }), `${r.email} can now sign in.`)}>Approve</button>
+                      <button className="secondary" onClick={() => {
+                        if (window.confirm(`Reject the request from ${r.email}?`)) run(() => api.rejectRegistration(r.id), `Request from ${r.email} rejected.`);
+                      }}>Reject</button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 function MyPassword() {
   const { me } = useSession();
   const [cur, setCur] = useState("");
@@ -155,9 +239,10 @@ function MyPassword() {
       {msg && <div className={`banner ${msg.ok ? "info" : "err"}`}>{msg.text}</div>}
       <div className="inline-form">
         <input type="password" required autoComplete="current-password" placeholder="Current password" value={cur} onChange={(e) => setCur(e.target.value)} />
-        <input type="password" required autoComplete="new-password" placeholder="New password (12+ characters)" value={next} onChange={(e) => setNext(e.target.value)} />
+        <input type="password" required autoComplete="new-password" placeholder="New password" value={next} onChange={(e) => setNext(e.target.value)} />
         <button type="submit">Change</button>
       </div>
+      {next && <div style={{ marginTop: 12 }}><PasswordRules password={next} /></div>}
     </form>
   );
 }
@@ -173,6 +258,7 @@ export default function AdminPage() {
       )}
       {can(me, "users:read") && <Users />}
       {can(me, "sso:manage") && <SsoSettings />}
+      {can(me, "tenants:manage") && <Registrations />}
       {can(me, "tenants:manage") && <Tenants />}
       <MyPassword />
     </>
