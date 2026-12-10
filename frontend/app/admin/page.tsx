@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useSession } from "@/components/Session";
 import { PasswordRules } from "@/components/PasswordRules";
 import { SsoSettings } from "@/components/SsoSettings";
-import { api, RegistrationRequest, Tenant, User } from "@/lib/api";
+import { api, EmailStatus, RegistrationRequest, Tenant, User } from "@/lib/api";
 import { can, ROLE_LABELS } from "@/lib/auth";
 
 const fmt = (s: string | null) => (s ? new Date(s).toLocaleString() : "never");
@@ -247,6 +247,42 @@ function MyPassword() {
   );
 }
 
+function EmailSettings() {
+  const { me } = useSession();
+  const [st, setSt] = useState<EmailStatus | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.emailStatus().then(setSt).catch((e) => setMsg({ ok: false, text: (e as Error).message })); }, []);
+  if (!st && !msg) return null;
+  return (
+    <div className="panel">
+      <h2>E-mail for password resets</h2>
+      {st && (st.configured ? (
+        <p>
+          <span className="badge st-resolved">set up</span>{" "}
+          Reset links are sent through <b>{st.provider}</b> from <b>{st.sender}</b> and expire after {st.reset_link_minutes} minutes. Use the test button to confirm that the provider accepts the settings.
+        </p>
+      ) : (
+        <div className="banner err">
+          {st.problem} Until then, &quot;Forgot password&quot; tells people to ask an administrator, and you can set a new password for them above.
+        </div>
+      ))}
+      {msg && <div className={`banner ${msg.ok ? "info" : "err"}`}>{msg.text}</div>}
+      {st?.configured && can(me, "tenants:manage") && (
+        <button className="secondary" disabled={busy} onClick={async () => {
+          setBusy(true);
+          setMsg(null);
+          try {
+            await api.sendTestEmail();
+            setMsg({ ok: true, text: `Test e-mail sent to ${me?.user.email}. Check the inbox and the spam folder.` });
+          } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+          setBusy(false);
+        }}>{busy ? "Sending…" : "Send me a test e-mail"}</button>
+      )}
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const { me } = useSession();
   return (
@@ -257,6 +293,7 @@ export default function AdminPage() {
         <div className="panel"><a href="/admin/ai-usage">AI usage and cost dashboard →</a> <span className="muted">Claude tokens and estimated cost, per model and per tenant.</span></div>
       )}
       {can(me, "users:read") && <Users />}
+      {can(me, "users:manage") && <EmailSettings />}
       {can(me, "sso:manage") && <SsoSettings />}
       {can(me, "tenants:manage") && <Registrations />}
       {can(me, "tenants:manage") && <Tenants />}

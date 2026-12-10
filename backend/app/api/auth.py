@@ -20,6 +20,7 @@ from ..security.password_policy import password_problems, policy_message
 from ..security.passwords import DUMMY_HASH, hash_password, verify_password
 from ..security.rbac import PERMISSIONS, ROLE_LABELS, Role
 from ..security.tokens import create_access_token, read_state, sign_state
+from ..services import email as email_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 _STATE_COOKIE = "cs_oidc"
@@ -58,7 +59,8 @@ def auth_config(db: Session = Depends(get_db)):
     return AuthConfigOut(local_login=s.local_login_enabled, sso_enabled=s.oidc_enabled or tenant_sso,
                          sso_label=s.oidc_display_name if s.oidc_enabled else "Single sign-on", sso_by_email=tenant_sso,
                          self_registration=s.self_registration_enabled and s.local_login_enabled,
-                         password_min_length=s.password_min_length)
+                         password_min_length=s.password_min_length,
+                         password_reset=s.local_login_enabled and email_service.status().configured)
 
 
 @router.post("/login", response_model=TokenOut)

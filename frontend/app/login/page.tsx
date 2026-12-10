@@ -27,6 +27,9 @@ function LoginForm() {
     <div className="panel login">
       <h1>Sign in to CrossSight</h1>
       <p className="muted">ETL incident investigation for Informatica PowerCenter and IICS.</p>
+      {params.get("reset") === "1" && !err && (
+        <div className="banner info">Your password has been changed. Sign in with your new password.</div>
+      )}
       {err && <div className="banner err">{err}</div>}
       {config?.sso_enabled && (
         <>
@@ -60,6 +63,7 @@ function LoginForm() {
           <input type="email" required autoComplete="username" placeholder="E-mail" value={email} onChange={(e) => setEmail(e.target.value)} />
           <input type="password" required autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
           <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+          <p style={{ fontSize: 13, margin: "8px 0 0" }}><Link href="/forgot-password">Forgot password?</Link></p>
         </form>
       )}
       <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>

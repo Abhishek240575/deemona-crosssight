@@ -190,6 +190,9 @@ API starts (`alembic upgrade head` / `alembic downgrade -1` from `backend/` also
 - Sign-in is required (password, or single sign-on through each tenant's Okta or Microsoft Entra ID, with group-to-role mapping). Data is isolated per tenant and access is
   controlled by five roles; see "Sign-in, users and tenants" in `docs/deploy-render.md`.
 - Security-relevant actions are written to an append-only audit log.
+- Forgot password e-mails a single-use, 30-minute reset link (stored only as a hash), with rate
+  limits and no account enumeration. It needs an e-mail service; Render's free plan blocks SMTP,
+  so use Brevo or Resend over HTTPS. See `docs/password-reset.md`.
 - Logs can contain hostnames, user names and data values; they are stored in PostgreSQL and the
   selected evidence is sent to the Claude API.
 - Log text is treated as untrusted input in the prompt: Claude is told not to follow instructions
