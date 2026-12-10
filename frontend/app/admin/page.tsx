@@ -260,13 +260,14 @@ function EmailSettings() {
       {st && (st.configured ? (
         <p>
           <span className="badge st-resolved">set up</span>{" "}
-          Reset links are sent through <b>{st.provider}</b> from <b>{st.sender}</b> and expire after {st.reset_link_minutes} minutes. Use the test button to confirm that the provider accepts the settings.
+          Reset links are sent through <b>{st.provider === "resend" ? "Resend" : "SMTP"}</b> from <b>{st.sender}</b> and expire after {st.reset_link_minutes} minutes. Use the test button to confirm that {st.provider === "resend" ? "Resend" : "the server"} accepts the settings.
         </p>
       ) : (
         <div className="banner err">
           {st.problem} Until then, &quot;Forgot password&quot; tells people to ask an administrator, and you can set a new password for them above.
         </div>
       ))}
+      {st?.warning && <div className="banner err">{st.warning}</div>}
       {msg && <div className={`banner ${msg.ok ? "info" : "err"}`}>{msg.text}</div>}
       {st?.configured && can(me, "tenants:manage") && (
         <button className="secondary" disabled={busy} onClick={async () => {
@@ -274,7 +275,7 @@ function EmailSettings() {
           setMsg(null);
           try {
             await api.sendTestEmail();
-            setMsg({ ok: true, text: `Test e-mail sent to ${me?.user.email}. Check the inbox and the spam folder.` });
+            setMsg({ ok: true, text: `${st.provider === "resend" ? "Resend accepted" : "Sent"} a test e-mail to ${me?.user.email}. Check the inbox and the spam folder${st.provider === "resend" ? "; Resend's Logs page shows whether it was delivered" : ""}.` });
           } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
           setBusy(false);
         }}>{busy ? "Sending…" : "Send me a test e-mail"}</button>
