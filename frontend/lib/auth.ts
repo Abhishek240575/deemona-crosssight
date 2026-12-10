@@ -36,8 +36,12 @@ export function clearSession() {
   window.localStorage.removeItem(TENANT_KEY);
 }
 
+// Pages anyone can open without signing in. An expired session never sends them to sign-in
+// (that would lose, for example, the token of a password reset link).
+export const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/reset-password", "/auth/callback"];
+
 export function goToLogin() {
-  if (!hasWindow() || window.location.pathname.startsWith("/login")) return;
+  if (!hasWindow() || PUBLIC_PATHS.some((p) => window.location.pathname.startsWith(p))) return;
   const next = window.location.pathname + window.location.search;
   window.location.assign(`/login?next=${encodeURIComponent(next)}`);
 }

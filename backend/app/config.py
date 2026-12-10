@@ -80,6 +80,29 @@ class Settings(BaseSettings):
     registration_per_hour: int = 30  # all addresses together; also caps spoofed-address floods
     registration_max_pending: int = 100  # new requests are refused while this many wait
 
+    # --- Outgoing e-mail (password reset links) ------------------------------------------------
+    # "brevo" or "resend" send over HTTPS (works on Render's free plan, which blocks SMTP ports);
+    # "smtp" works anywhere outbound SMTP is allowed (paid Render instances, your own server).
+    # Empty = no e-mail: "Forgot password" then tells people to ask an administrator.
+    email_provider: str = ""
+    email_api_key: str = ""  # Brevo or Resend API key
+    email_from: str = ""  # sender address; must be verified with the provider
+    email_from_name: str = "CrossSight"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_security: str = "starttls"  # starttls (port 587) | ssl (port 465) | none (local test servers only)
+
+    # Forgot password. Links are single-use and stop working after password_reset_minutes. Limits
+    # are counted from the audit log (survive restarts), per hour.
+    password_reset_minutes: int = 30
+    password_reset_per_ip_per_hour: int = 5  # reset-link requests from one address
+    password_reset_per_email_per_hour: int = 3  # reset-link requests for one e-mail
+    password_reset_per_hour: int = 60  # all reset-link requests together
+    password_reset_attempts_per_ip_per_hour: int = 10  # tries at setting the new password
+    password_reset_attempts_per_email_per_hour: int = 5
+
     # First Super Administrator, created at start-up only while no Super Administrator exists.
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""

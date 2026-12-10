@@ -128,6 +128,21 @@ class RegistrationRequest(Base):
     )
 
 
+class PasswordResetToken(Base):
+    """A "forgot password" link. Only the SHA-256 of the random token is stored, so the database
+    alone cannot be used to reset anyone's password. Single-use and short-lived."""
+
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
 class Connector(Base):
     """A configured source system. The password is either stored encrypted
     (`secret_ciphertext`, see app/security/crypto.py) or read at call time from the

@@ -296,6 +296,7 @@ class AuthConfigOut(BaseModel):
     sso_by_email: bool = False  # tenant providers exist: ask for the work e-mail to pick one
     self_registration: bool = False  # people may request an account from the sign-in page
     password_min_length: int = 12
+    password_reset: bool = False  # "Forgot password" can e-mail reset links
 
 
 class RegisterIn(BaseModel):
@@ -366,3 +367,26 @@ class AuditOut(BaseModel):
 class AuditList(BaseModel):
     items: list[AuditOut]
     total: int
+
+
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordOut(BaseModel):
+    status: Literal["received"] = "received"
+    message: str
+
+
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200, repr=False)
+    password: str = Field(min_length=1, max_length=500, repr=False)
+    confirm_password: str = Field(min_length=1, max_length=500, repr=False)
+
+
+class EmailStatusOut(BaseModel):
+    configured: bool
+    provider: str
+    sender: str
+    problem: str | None = None
+    reset_link_minutes: int

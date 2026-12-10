@@ -4,8 +4,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import (admin, assistant, audit_logs, auth, connectors, dashboard, incidents, ingest, insights, registrations,
-                  remediation, reports, sla, sso)
+from .api import (admin, assistant, audit_logs, auth, connectors, dashboard, incidents, ingest, insights, password_reset,
+                  registrations, remediation, reports, sla, sso)
 from .config import get_settings
 from .db import init_db
 
@@ -15,6 +15,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    password_reset.warn_if_unconfigured()
     from .services import ingestion
 
     if get_settings().ingest_worker_enabled:
@@ -33,6 +34,7 @@ app.add_middleware(
 )
 app.include_router(auth.router)
 app.include_router(registrations.router)
+app.include_router(password_reset.router)
 app.include_router(admin.router)
 app.include_router(sso.router)
 app.include_router(audit_logs.router)

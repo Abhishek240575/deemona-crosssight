@@ -55,6 +55,14 @@ services:
           type: web
           name: crosssight-web
           envVarKey: RENDER_EXTERNAL_HOSTNAME
+      # Forgot password e-mails (see docs/password-reset.md). Render's free plan blocks SMTP, so use
+      # an HTTPS provider such as Brevo (free: 300 e-mails/day). Leave empty to turn reset links off.
+      - key: CROSSSIGHT_EMAIL_PROVIDER
+        sync: false             # brevo
+      - key: CROSSSIGHT_EMAIL_API_KEY
+        sync: false             # the provider's API key
+      - key: CROSSSIGHT_EMAIL_FROM
+        sync: false             # a sender address verified with the provider
       # Optional single sign-on (OpenID Connect), added in the Dashboard when you pick a provider:
       # CROSSSIGHT_OIDC_ISSUER, CROSSSIGHT_OIDC_CLIENT_ID, CROSSSIGHT_OIDC_CLIENT_SECRET,
       # CROSSSIGHT_OIDC_REDIRECT_URI. Connector passwords can be stored encrypted in the app, or

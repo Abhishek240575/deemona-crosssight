@@ -3,9 +3,8 @@
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, Tenant } from "@/lib/api";
-import { getTenantOverride, getToken, goToLogin, Me, setTenantOverride } from "@/lib/auth";
+import { getTenantOverride, getToken, goToLogin, Me, PUBLIC_PATHS, setTenantOverride } from "@/lib/auth";
 
-const PUBLIC = ["/login", "/register", "/auth/callback"];
 
 const SessionContext = createContext<{ me: Me | null; refresh: () => Promise<void> }>({
   me: null,
@@ -16,7 +15,7 @@ export const useSession = () => useContext(SessionContext);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isPublic = PUBLIC.some((p) => pathname.startsWith(p));
+  const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
   const [me, setMe] = useState<Me | null>(null);
   const [checked, setChecked] = useState(false);
 

@@ -86,6 +86,13 @@ existing deployment set them yourself:
 
 Until step 2 is done, nobody can sign in (the API log says so).
 
+### Forgot password
+
+The sign-in page has **Forgot password?**, which e-mails a reset link. It needs an e-mail service:
+add `CROSSSIGHT_EMAIL_PROVIDER=brevo`, `CROSSSIGHT_EMAIL_API_KEY` and `CROSSSIGHT_EMAIL_FROM` to
+`crosssight-api` (free Brevo account; Render's free plan blocks SMTP). Step by step in
+`docs/password-reset.md`. Without them the page tells people to ask an administrator.
+
 ### Roles
 
 | Role | Can |

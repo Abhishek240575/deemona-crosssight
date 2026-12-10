@@ -410,6 +410,15 @@ export type AuthConfig = {
   sso_by_email: boolean;
   self_registration: boolean;
   password_min_length: number;
+  password_reset: boolean;
+};
+
+export type EmailStatus = {
+  configured: boolean;
+  provider: string;
+  sender: string;
+  problem: string | null;
+  reset_link_minutes: number;
 };
 
 export type RegistrationRequest = {
@@ -801,6 +810,12 @@ export const api = {
 
   register: (body: { email: string; full_name: string; organisation: string; password: string; confirm_password: string }) =>
     request<{ status: "received"; message: string }>(`/api/auth/register`, json(body)),
+  forgotPassword: (email: string) =>
+    request<{ status: "received"; message: string }>(`/api/auth/password-reset/request`, json({ email })),
+  resetPassword: (token: string, password: string, confirm_password: string) =>
+    request<void>(`/api/auth/password-reset/confirm`, json({ token, password, confirm_password })),
+  emailStatus: () => request<EmailStatus>(`/api/admin/email-status`),
+  sendTestEmail: () => request<EmailStatus>(`/api/admin/email-test`, { method: "POST" }),
   listRegistrations: (status = "pending") => request<RegistrationRequest[]>(`/api/admin/registrations?status=${status}`),
   approveRegistration: (id: string, body: { role: string; tenant_id?: string; new_tenant?: { name: string; slug: string } }) =>
     request<RegistrationRequest>(`/api/admin/registrations/${id}/approve`, json(body)),
