@@ -317,12 +317,13 @@ export default function IncidentPage() {
         <div className="row">
           <button
             className="secondary"
+            title="Incident summary, business impact, timeline, root cause, resolution and prevention in one PDF"
             onClick={async () => {
               try { await api.downloadReport("investigation", { incident_id: incident.id, tz: browserTimeZone() }, "pdf"); }
               catch (e) { setError((e as Error).message); }
             }}
           >
-            Download report (PDF)
+            RCA report (PDF)
           </button>
           <button
             className="secondary"
