@@ -11,11 +11,12 @@ from ..connectors.iics import IICSClient, IICSError
 from ..db import get_db
 from ..models import Connector, Incident
 from ..parsing.base import Platform
-from ..schemas import ActivityOut, ConnectorCredentialIn, ConnectorIn, ConnectorOut, ImportIn, ImportResult
+from ..schemas import ActivityOut, AutoImportIn, ConnectorCredentialIn, ConnectorIn, ConnectorOut, ImportIn, ImportResult
 from ..security import audit
 from ..security.crypto import EncryptionUnavailable, decrypt, encrypt
 from ..security.deps import AuthContext, require
 from ..security.rbac import Perm
+from ..services import ingestion, iics_poller
 from ..services.incidents import analysis_task, create_incident
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
@@ -207,3 +208,38 @@ def import_jobs(connector_id: uuid.UUID, body: ImportIn, background: BackgroundT
     finally:
         client.__exit__(None, None, None)
     return results
+
+
+@router.put("/{connector_id}/auto-import", response_model=ConnectorOut)
+def set_auto_import(connector_id: uuid.UUID, body: AutoImportIn, ctx: AuthContext = Depends(require(Perm.CONNECTORS_MANAGE)),
+                    db: Session = Depends(get_db)):
+    """Switch automatic import of failed runs on or off. Only runs that end after it is switched on
+    are imported; each one is investigated automatically, within the tenant's monthly budget."""
+    c = _get(db, connector_id, ctx)
+    if c.platform != "iics":
+        raise HTTPException(422, "Automatic import is available for IICS connectors only.")
+    if body.enabled and not c.auto_import:
+        c.auto_import_since = iics_poller.now()
+        c.next_poll_at = iics_poller.now()
+        c.last_poll_error = None
+    c.auto_import = body.enabled
+    c.poll_interval_minutes = body.interval_minutes
+    audit.record(db, ctx, "connector.auto_import", target_type="connector", target_id=c.id,
+                 details={"name": c.name, "enabled": body.enabled, "interval_minutes": body.interval_minutes})
+    db.commit()
+    return ConnectorOut.from_row(c)
+
+
+@router.post("/{connector_id}/poll", response_model=ConnectorOut)
+def poll_now(connector_id: uuid.UUID, background: BackgroundTasks, ctx: AuthContext = Depends(require(Perm.CONNECTORS_USE)),
+             db: Session = Depends(get_db)):
+    """Poll now instead of waiting for the next scheduled poll."""
+    c = _get(db, connector_id, ctx)
+    if not c.auto_import:
+        raise HTTPException(409, "Switch on automatic import first.")
+    iics_poller.poll_due(c.id, force=True)
+    audit.record(db, ctx, "connector.poll_now", target_type="connector", target_id=c.id, details={"name": c.name})
+    db.commit()
+    db.refresh(c)
+    background.add_task(ingestion.run_due, 20)
+    return ConnectorOut.from_row(c)

@@ -120,6 +120,13 @@ export type Connector = {
   credential_source: "encrypted" | "environment";
   enabled: boolean;
   created_at: string;
+  auto_import: boolean;
+  poll_interval_minutes: number;
+  auto_import_since: string | null;
+  next_poll_at: string | null;
+  last_polled_at: string | null;
+  last_poll_error: string | null;
+  last_poll_imported: number;
 };
 
 export type ActivityEntry = {
@@ -606,6 +613,9 @@ export const api = {
   testConnector: (id: string) =>
     request<{ ok: boolean; server_url?: string; error?: string }>(`/api/connectors/${id}/test`, { method: "POST" }),
   listActivity: (id: string) => request<ActivityEntry[]>(`/api/connectors/${id}/activity`),
+  setAutoImport: (id: string, enabled: boolean, interval_minutes: number) =>
+    request<Connector>(`/api/connectors/${id}/auto-import`, json({ enabled, interval_minutes }, "PUT")),
+  pollNow: (id: string) => request<Connector>(`/api/connectors/${id}/poll`, { method: "POST" }),
   importJobs: (id: string, log_ids: string[]) => request<ImportResult[]>(`/api/connectors/${id}/import`, json({ log_ids })),
 
   authConfig: () => request<AuthConfig>(`/api/auth/config`),

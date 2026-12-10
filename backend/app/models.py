@@ -114,6 +114,16 @@ class Connector(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    # Automatic import: CrossSight polls the activity log for failed runs (app/services/iics_poller.py).
+    # Only runs that end after `auto_import_since` (when it was switched on) are imported.
+    auto_import: Mapped[bool] = mapped_column(Boolean, default=False)
+    poll_interval_minutes: Mapped[int] = mapped_column(Integer, default=10)
+    auto_import_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_poll_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_poll_imported: Mapped[int] = mapped_column(Integer, default=0)
+
     __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_connectors_tenant_name"),)
 
 
