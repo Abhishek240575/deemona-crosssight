@@ -304,6 +304,11 @@ export default function IncidentPage() {
             <span className={`badge st-${incident.status}`}>{label(incident.status)}</span>
             <span>{incident.platform === "iics" ? "IICS / IDMC" : "PowerCenter"}</span>
             <span>· {incident.log_filename ?? incident.source} · {incident.total_lines} lines · {incident.log_format}</span>
+            {[incident.primary_error_code, ...incident.external_codes].filter((c, i, all): c is string => !!c && all.indexOf(c) === i).slice(0, 3).map((c) => (
+              <Link key={c} href={`/intelligence/patterns?${new URLSearchParams({ code: c, days: "60" })}`} title="How often this code comes back">
+                <span className="badge">pattern: {c}</span>
+              </Link>
+            ))}
             {incident.recurrence_count > 0 && (
               <Link href={`/incidents?fingerprint=${incident.fingerprint}`}><span className="badge sev-medium">seen {incident.recurrence_count} time{incident.recurrence_count === 1 ? "" : "s"} before</span></Link>
             )}
