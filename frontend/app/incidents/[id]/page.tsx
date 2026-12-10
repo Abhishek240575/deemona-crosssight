@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { CopilotPanel } from "@/components/Copilot";
 import { RemediationPanel } from "@/components/Remediation";
 import { SlaPanel } from "@/components/SlaPanel";
 import { api, browserTimeZone, EvidenceEvent, IncidentDetail, label, RootCauseAnalysis } from "@/lib/api";
@@ -375,6 +376,8 @@ export default function IncidentPage() {
         </div>
 
         <div>
+          <CopilotPanel incidentId={incident.id} />
+
           <div className="panel">
             <h2>All run facts</h2>
             <dl className="facts">

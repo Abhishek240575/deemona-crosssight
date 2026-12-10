@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { int } from "@/components/Period";
 import { useSession } from "@/components/Session";
-import { api, AssistantCitation, AssistantConversation, AssistantMessage, AssistantUsage } from "@/lib/api";
+import { Message } from "@/components/AssistantMessage";
+import { api, AssistantConversation, AssistantMessage, AssistantUsage } from "@/lib/api";
 import { can } from "@/lib/auth";
 
 const EXAMPLES = [
@@ -12,53 +12,6 @@ const EXAMPLES = [
   "How did we fix the last unique constraint error?",
   "What is still open on IICS?",
 ];
-
-/** Show the answer as plain text, turning [I1]-style labels into links to the cited incident. */
-function AnswerText({ text, citations }: { text: string; citations: AssistantCitation[] }) {
-  const byRef = new Map(citations.filter((c) => c.incident_id).map((c) => [c.ref, c]));
-  const parts = text.split(/(\[I\d+\])/g);
-  return (
-    <div className="as-text">
-      {parts.map((p, i) => {
-        const m = /^\[(I\d+)\]$/.exec(p);
-        const c = m ? byRef.get(m[1]) : undefined;
-        return c ? (
-          <Link key={i} href={`/incidents/${c.incident_id}`} className="chip" title={c.title}>{m![1]}</Link>
-        ) : (
-          <Fragment key={i}>{p}</Fragment>
-        );
-      })}
-    </div>
-  );
-}
-
-function Message({ m }: { m: AssistantMessage }) {
-  if (m.role === "user") return <div className="as-msg as-user">{m.content}</div>;
-  const incidents = m.citations.filter((c) => c.incident_id);
-  const seen = new Set<string>();
-  return (
-    <div className="as-msg as-bot">
-      {m.insufficient_evidence && <div className="banner warn">Your incident records do not answer this question.</div>}
-      <AnswerText text={m.content} citations={m.citations} />
-      {incidents.length > 0 && (
-        <div className="as-cites">
-          <div className="note">Evidence</div>
-          <ul>
-            {incidents.filter((c) => !seen.has(c.ref) && seen.add(c.ref)).map((c) => (
-              <li key={c.ref}>
-                <span className="chip">{c.ref}</span> <Link href={`/incidents/${c.incident_id}`}>{c.title}</Link>
-                {c.claim && <span className="muted"> — {c.claim}</span>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {m.citations.some((c) => c.ref === "STATS") && <p className="note">Counts come from your tenant&apos;s incident statistics.</p>}
-      {m.warnings.map((w) => <p key={w} className="note as-warn">⚠ {w}</p>)}
-      {m.records_considered !== null && <p className="note">{m.records_considered} incident records were given to the assistant.</p>}
-    </div>
-  );
-}
 
 function UsageMeter({ u }: { u: AssistantUsage }) {
   const pct = u.monthly_token_limit ? Math.min(100, (u.tokens_used / u.monthly_token_limit) * 100) : 100;

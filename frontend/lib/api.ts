@@ -248,9 +248,16 @@ export type AssistantMessage = {
   warnings: string[];
   insufficient_evidence: boolean;
   records_considered: number | null;
+  run_history?: {
+    pipeline: string | null;
+    earlier_recorded_failures_of_this_pipeline: number;
+    last_successful_run: { run_id: string | null; started_at_utc: string | null; ended_at_utc: string | null } | null;
+    why_unknown: string | null;
+    source: string | null;
+  } | null;
   created_at: string;
 };
-export type AssistantConversation = { id: string; title: string; created_at: string; updated_at: string };
+export type AssistantConversation = { id: string; title: string; incident_id?: string | null; created_at: string; updated_at: string };
 export type AssistantUsage = {
   month_start: string;
   tokens_used: number;
@@ -829,9 +836,11 @@ export const api = {
   assistantConversation: (id: string) =>
     request<AssistantConversation & { messages: AssistantMessage[] }>(`/api/assistant/conversations/${id}`),
   deleteAssistantConversation: (id: string) => request<void>(`/api/assistant/conversations/${id}`, { method: "DELETE" }),
-  askAssistant: (question: string, conversationId: string | null) =>
+  askAssistant: (question: string, conversationId: string | null, incidentId: string | null = null) =>
     request<{ conversation: AssistantConversation; message: AssistantMessage; usage: AssistantUsage }>(
-      `/api/assistant/ask`, json({ question, conversation_id: conversationId })),
+      `/api/assistant/ask`, json({ question, conversation_id: conversationId, incident_id: incidentId })),
+  copilotConversations: (incidentId: string) =>
+    request<AssistantConversation[]>(`/api/assistant/conversations?incident_id=${incidentId}`),
   assistantLimits: () =>
     request<{ default_monthly_tokens: number; tenants: (AssistantUsage & { tenant_id: string; tenant_name: string })[] }>(`/api/assistant/limits`),
   setAssistantLimit: (tenantId: string, limit: number | null) =>
