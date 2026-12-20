@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     claude_effort: str = "high"
     claude_max_tokens: int = 16000
     analysis_enabled: bool = True
+    # Re-investigations an engineer can start from feedback on one incident ("this fix was wrong").
+    # Each is a full Claude call; feedback is still recorded once the limit is reached.
+    feedback_max_reinvestigations: int = 5
 
     # Parsing / evidence limits
     max_upload_bytes: int = 50 * 1024 * 1024

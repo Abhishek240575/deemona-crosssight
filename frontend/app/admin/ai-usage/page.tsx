@@ -10,6 +10,7 @@ import { can } from "@/lib/auth";
 const PURPOSE_LABEL: Record<string, string> = {
   incident_analysis: "Incident root-cause analysis",
   auto_incident_analysis: "Automatic investigations (pushed logs)",
+  feedback_reanalysis: "Re-investigations after engineer feedback",
   impact_explanation: "SLA impact explanations",
   assistant: "AI Assistant",
 };

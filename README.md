@@ -37,6 +37,22 @@ for now.
    error-code trends, and open incidents whose log does not prove the cause. CrossSight only sees
    failed runs, so pipeline success rates are not shown.
 
+## Feedback and re-investigation
+
+Every analysis is numbered (attempt 1, 2, ...) and kept in the incident's history. Under the proposed fix,
+engineers mark it **Fixed it**, **Partly right**, **Wrong** or **Not helpful**. A rejection needs a reason
+("DBA checked: the tablespace has 40 GB free") and can say what was tried and what happened. By default it
+starts a new investigation that receives every rejected attempt of the incident (root cause, evidence status,
+fix steps, the engineer's reason and what they tried) as `<previous_attempts>`. Claude is told not to repeat a
+rejected cause or an already-tried fix unless the log confirms it, to label anything that rests on what an
+engineer reported as `engineer_feedback` (shown separately from log evidence and general knowledge), and to
+explain in `feedback_review` what changed. Rejected attempts stay context for every later run of the incident,
+including plain re-runs. Each incident gets at most `CROSSSIGHT_FEEDBACK_MAX_REINVESTIGATIONS` (default 5)
+re-investigations from feedback; feedback is still saved after that. Recording feedback needs `incidents:resolve`
+and starting a run needs `incidents:analyze`. These Claude calls appear in the AI usage dashboard as
+`feedback_reanalysis`. API: `POST /api/incidents/{id}/analyses/{analysis_id}/feedback`, history at
+`GET /api/incidents/{id}/analyses`.
+
 ## SLA & Business Impact
 
 Each tenant configures an SLA per pipeline (the workflow, or session / IICS task, named in incident logs):

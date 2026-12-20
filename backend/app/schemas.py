@@ -21,6 +21,35 @@ class EventOut(BaseModel):
     external_codes: list[str]
 
 
+FeedbackVerdict = Literal["worked", "partly_right", "wrong", "not_helpful"]
+
+
+class FeedbackIn(BaseModel):
+    verdict: FeedbackVerdict
+    reason: str = Field("", max_length=4000)
+    tried: str = Field("", max_length=4000)
+    reinvestigate: bool = True
+
+    @model_validator(mode="after")
+    def _reason_for_rejection(self):
+        if self.verdict != "worked" and not self.reason.strip():
+            raise ValueError("Say why the root cause or fix is wrong or not helpful, so the next attempt can address it.")
+        return self
+
+
+class FeedbackOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    analysis_id: uuid.UUID
+    verdict: str
+    reason: str
+    tried: str
+    user_email: str | None
+    reinvestigation_requested: bool
+    created_at: datetime
+
+
 class AnalysisOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -33,6 +62,9 @@ class AnalysisOut(BaseModel):
     input_tokens: int | None
     output_tokens: int | None
     created_at: datetime
+    attempt: int = 1
+    feedback_id: uuid.UUID | None = None
+    feedback: list[FeedbackOut] = []
 
 
 class IncidentSummary(BaseModel):
@@ -86,6 +118,8 @@ class IncidentDetail(IncidentSummary):
     latest_analysis: AnalysisOut | None = None
     similar: list[SimilarOut] = []
     recurrence_count: int = 0
+    reinvestigations_used: int = 0
+    reinvestigations_limit: int = 0
 
 
 class IncidentList(BaseModel):
