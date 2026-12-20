@@ -101,6 +101,25 @@ class MappingDesign(BaseModel):
     notes: str = Field(description="Anything about the design that is not one field (e.g. turn on high precision, add an error table); empty string if none")
 
 
+class MigrationChange(BaseModel):
+    object: str = Field(description="Instance, task or workflow the change applies to")
+    item: str = Field(description="The datatype, field, transformation, function or variable")
+    powercenter: str = Field(description="What it is in PowerCenter")
+    idmc: str = Field(description="What IDMC does with it (unsupported, converted to X, behaves differently)")
+    change: str = Field(description="The concrete replacement or mapping change to make")
+    basis: Literal["log", "mapping_definition", "informatica_docs", "general_knowledge"] = Field(
+        description="'log' when the failing run's log shows it (cite evidence_ids); 'mapping_definition' or 'informatica_docs' when it rests on <migration_findings> (cite finding_ids); 'general_knowledge' otherwise"
+    )
+    evidence_ids: list[str]
+    finding_ids: list[str] = Field(description="Ids (M1, M2, ...) from <migration_findings>; may be empty")
+
+
+class MigrationAdvice(BaseModel):
+    applies: bool = Field(description="True when the mapping is being migrated from PowerCenter to IDMC or the failure is a migration incompatibility")
+    changes: list[MigrationChange] = Field(description="Migration changes, blockers first; empty when applies is false")
+    notes: str = Field(description="Anything else about the migration; empty string if none")
+
+
 class HumanReview(BaseModel):
     required: bool
     reasons: list[str]
@@ -124,6 +143,10 @@ class RootCauseAnalysis(BaseModel):
     mapping_design: MappingDesign = Field(
         default_factory=lambda: MappingDesign(applies=False, field_changes=[], notes=""),
         description="Correct mapping design (datatypes, precision, scale, lengths, conversions) for the failing mapping or target, built on <mapping_design_findings> and <mapping_definition> when supplied",
+    )
+    migration: MigrationAdvice = Field(
+        default_factory=lambda: MigrationAdvice(applies=False, changes=[], notes=""),
+        description="PowerCenter to IDMC migration incompatibilities and replacements, built on <migration_findings> when supplied",
     )
     feedback_review: str = Field(
         default="",

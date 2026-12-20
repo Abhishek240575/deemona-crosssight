@@ -71,6 +71,38 @@ Informatica documentation link). The findings and the relevant part of the defin
 basis. Citations to unknown finding or evidence ids are removed. API: `GET /api/incidents/{id}/mapping-design`, and
 `POST` / `DELETE /api/incidents/{id}/mapping-definition`.
 
+## PowerCenter to IDMC migration checks
+
+Once a PowerCenter mapping export is uploaded on an incident, `backend/app/mapping/migration.py` lists what will not
+carry over to IDMC (Cloud Data Integration) or works differently there. Each item gets a concrete replacement and a
+severity: blocker, change, check or info. The rules come from Informatica's
+[PowerCenter object conversion](https://onlinehelp.informatica.com/IICS/dev/P2C/en/informatica-intelligent-cloud-services-pc-to-cloud-conversion/PowerCenter_object_conversion.html)
+and [known limitations](https://onlinehelp.informatica.com/IICS/dev/P2C/en/informatica-intelligent-cloud-services-pc-to-cloud-conversion/Known_limitations.html)
+pages, the CDI [transformation datatypes](https://onlinehelp.informatica.com/IICS/prod/CDI/en/qq-cloud-function-reference/Transformation_datatypes.html)
+and the [function reference](https://docs.informatica.com/integration-cloud/data-integration/current-version/function-reference/functions/function-quick-reference.html).
+Each finding links its source (basis `informatica_docs`). Suggestions that go beyond those pages, such as XML
+Parser → Hierarchy Parser, are labelled as general knowledge to verify.
+
+- **Datatypes and precision:** SQL Server `real` / `text` / `bit` / `datetime2` on sources, targets and lookups;
+  Oracle `NUMBER` targets with no precision, or more than 28 digits, which become Decimal(28); mapplet Input / Output
+  fields, which become string; Date/Time nanoseconds, which advanced mode truncates to microseconds; high precision
+  turned off.
+- **Transformations:** anything not on Informatica's converted list, such as XML Parser / Generator, HTTP, Custom,
+  External Procedure or Unstructured Data, becomes a placeholder Expression. Also flagged: flat file lookups,
+  Source Qualifier SQL overrides and Stored Procedure calls.
+- **Functions and variables:** `LOOKUP()`, `:SP.` calls, `$Start.StartTime` / `EndTime`, `$PMSessionRunMode`,
+  `$PMFolderName` / `$PMWorkflowName` / `WORKFLOWSTARTTIME`, `$PM...EmailUser`, and nested functions in
+  Assignment tasks.
+- **Workflow, connections and export:** Timer, Session, Event-Wait / Raise and Control tasks; Informix, Greenplum
+  and SAP connections; target load order groups; duplicate session names; exports over 70 MB; the ASCII 31
+  character.
+- **From the log of an IDMC run:** "operand cannot be converted to a number", "Transformation [...] is not
+  supported" and datatype-mismatch errors, quoted with their evidence ids.
+
+The findings (M1, M2, ...) go to Claude, which returns a `migration` section with the changes. It must cite the
+finding ids, or its basis is relabelled as general knowledge. Shown with the mapping design checks
+(`GET /api/incidents/{id}/mapping-design` → `migration`).
+
 ## SLA & Business Impact
 
 Each tenant configures an SLA per pipeline (the workflow, or session / IICS task, named in incident logs):

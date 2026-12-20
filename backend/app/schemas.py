@@ -114,9 +114,25 @@ class MappingDefinitionSummary(BaseModel):
     high_precision: str | None
 
 
+class MigrationFindingOut(BaseModel):
+    id: str
+    severity: str
+    area: str
+    object: str
+    item: str
+    powercenter: str
+    idmc: str
+    replacement: str
+    basis: str
+    reference: str
+    evidence_ids: list[str]
+    quote: str
+
+
 class MappingDesignOut(BaseModel):
     definition: MappingDefinitionSummary | None
     findings: list[DesignFindingOut]
+    migration: list[MigrationFindingOut] = []
 
 
 class SimilarOut(BaseModel):

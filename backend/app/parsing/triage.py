@@ -14,7 +14,7 @@ from .base import LogEvent, ParsedLog, Severity
 _SUMMARY_PATTERNS = re.compile(
     r"(run terminated|terminated unexpectedly|completed with failure|session (?:task instance )?.*failed|"
     r"workflow .* failed|task .* failed|execution (?:failed|terminated)|rolling back|rolled back|"
-    r"aborted|has failed|failed to complete|stopped|exited with error)",
+    r"aborted|has failed|failed to complete|stopped|exited with error|is terminating)",
     re.IGNORECASE,
 )
 

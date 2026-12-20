@@ -77,7 +77,7 @@ def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | 
 
 
 def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedback: bool = False,
-                      finding_ids: set[str] | None = None) -> list[str]:
+                      finding_ids: set[str] | None = None, migration_ids: set[str] | None = None) -> list[str]:
     """Remove citations of evidence ids that were not in the input, and keep the evidence
     labels honest: a claim marked as shown by the log must cite the log. Reports each fix."""
     warnings: list[str] = []
@@ -141,6 +141,20 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedba
             fc.basis = "general_knowledge"
             warnings.append(f"Mapping design change {n + 1} claimed to come from a mapping definition, but none was supplied; relabelled as general knowledge.")
 
+    known_migration = migration_ids or set()
+    for n, mc in enumerate(result.migration.changes):
+        mc.evidence_ids = clean(mc.evidence_ids, f"migration change {n + 1}")
+        for i in mc.finding_ids:
+            if i not in known_migration:
+                warnings.append(f"Removed unknown migration finding id {i!r} cited in migration change {n + 1}.")
+        mc.finding_ids = list(dict.fromkeys(i for i in mc.finding_ids if i in known_migration))
+        if mc.basis == "log" and not mc.evidence_ids:
+            mc.basis = "general_knowledge"
+            warnings.append(f"Migration change {n + 1} claimed to come from the log but cites no log record; relabelled as general knowledge.")
+        if mc.basis in ("mapping_definition", "informatica_docs") and not mc.finding_ids:
+            mc.basis = "general_knowledge"
+            warnings.append(f"Migration change {n + 1} cites no migration finding; relabelled as general knowledge.")
+
     if not has_feedback and result.feedback_review:
         result.feedback_review = ""
     if has_feedback and not result.feedback_review.strip():
@@ -153,9 +167,10 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedba
 
 
 def analyze(user_message: str, evidence: Sequence[LogEvent], call: ModelCall | None = None,
-            has_feedback: bool = False, finding_ids: set[str] | None = None) -> AnalysisOutcome:
+            has_feedback: bool = False, finding_ids: set[str] | None = None,
+            migration_ids: set[str] | None = None) -> AnalysisOutcome:
     call = call or _claude_call
     result, model, tin, tout = call(SYSTEM_PROMPT, user_message)
     warnings = validate_evidence(result, {e.evidence_id for e in evidence}, has_feedback=has_feedback,
-                                 finding_ids=finding_ids)
+                                 finding_ids=finding_ids, migration_ids=migration_ids)
     return AnalysisOutcome(result=result, model=model, input_tokens=tin, output_tokens=tout, warnings=warnings)

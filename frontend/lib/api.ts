@@ -55,6 +55,29 @@ export type RootCauseAnalysis = {
     }[];
     notes: string;
   };
+  migration?: {
+    applies: boolean;
+    changes: {
+      object: string; item: string; powercenter: string; idmc: string; change: string;
+      basis: "log" | "mapping_definition" | "informatica_docs" | "general_knowledge"; evidence_ids: string[]; finding_ids: string[];
+    }[];
+    notes: string;
+  };
+};
+
+export type MigrationFinding = {
+  id: string;
+  severity: "blocker" | "change" | "check" | "info";
+  area: string;
+  object: string;
+  item: string;
+  powercenter: string;
+  idmc: string;
+  replacement: string;
+  basis: "log" | "informatica_docs" | "general_knowledge";
+  reference: string;
+  evidence_ids: string[];
+  quote: string;
 };
 
 export type DesignFinding = {
@@ -78,6 +101,7 @@ export type MappingDesign = {
     links: number; other_mappings: string[]; high_precision: string | null;
   } | null;
   findings: DesignFinding[];
+  migration: MigrationFinding[];
 };
 
 export type FeedbackVerdict = "worked" | "partly_right" | "wrong" | "not_helpful";

@@ -17,6 +17,7 @@ Upload any file on **Investigate a log** (platform: *Detect automatically*).
 | [iics/03_salesforce_authentication_failure.log](iics/03_salesforce_authentication_failure.log) | Salesforce source login rejected (`INVALID_LOGIN`): wrong password/security token or locked user. | Primary error `SFDC_31102` (line 6), category authentication. |
 | [iics/04_rest_api_unavailable.log](iics/04_rest_api_unavailable.log) | REST V2 source returns HTTP 503 three times (provider maintenance), so the task fails with 0 rows. | Primary error on line 9 with `HTTP-503`, category service unavailable; rows read 0. |
 | [iics/05_data_quality_rejected_rows.log](iics/05_data_quality_rejected_rows.log) | Bad amounts in the source file: conversion warnings, Oracle `ORA-01722: invalid number` on insert, then the error threshold stops the task. | Primary error `WRT_8229` with `ORA-01722` (line 8), category source data quality; 5,120 read, 4,300 written, 100 rejected. |
+| [iics/06_migrated_mapping_operand_not_number.log](iics/06_migrated_mapping_operand_not_number.log) | The `m_LOAD_DIM_CUSTOMER` mapping after migration to IDMC: an Expression calculation fails with "operand cannot be converted to a number". | Primary error `TE_7002` (line 6), category transformation logic; migration finding M1 from the log (turn on high precision). Upload `mappings/m_LOAD_DIM_CUSTOMER.xml` for the full migration list. |
 
 ## PowerCenter
 

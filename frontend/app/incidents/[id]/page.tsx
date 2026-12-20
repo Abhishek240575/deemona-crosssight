@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { CopilotPanel } from "@/components/Copilot";
 import { AttemptHistory, FeedbackPanel } from "@/components/Feedback";
-import { DesignChanges, MappingDesignPanel } from "@/components/MappingDesign";
+import { DesignChanges, MappingDesignPanel, MigrationChanges } from "@/components/MappingDesign";
 import { RemediationPanel } from "@/components/Remediation";
 import { SlaPanel } from "@/components/SlaPanel";
 import { api, browserTimeZone, EvidenceEvent, IncidentDetail, label, RootCauseAnalysis } from "@/lib/api";
@@ -226,6 +226,7 @@ function AnalysisView({ a, attempt, onPick }: { a: RootCauseAnalysis; attempt: n
       </div>
 
       <DesignChanges a={a} onPick={onPick} />
+      <MigrationChanges a={a} onPick={onPick} />
 
       <div className="panel">
         <h2>Fix</h2>

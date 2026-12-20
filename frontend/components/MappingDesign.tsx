@@ -2,14 +2,35 @@
 
 import { useEffect, useState } from "react";
 import { useSession } from "@/components/Session";
-import { api, DesignFinding, MappingDesign, RootCauseAnalysis } from "@/lib/api";
+import { api, DesignFinding, MappingDesign, MigrationFinding, RootCauseAnalysis } from "@/lib/api";
 import { can } from "@/lib/auth";
 
 export const BASIS_TEXT: Record<string, string> = {
   log: "shown by the log",
   mapping_definition: "shown by the mapping definition",
-  general_knowledge: "product behaviour, not in this run",
+  general_knowledge: "general knowledge, not in this run",
+  informatica_docs: "documented by Informatica",
 };
+
+const SEV_BADGE: Record<string, string> = { blocker: "sev-high", change: "sev-medium", check: "", info: "" };
+
+function MigrationRow({ f, onPick }: { f: MigrationFinding; onPick: (id: string) => void }) {
+  return (
+    <tr>
+      <td><b>{f.id}</b> <span className={`badge ${SEV_BADGE[f.severity] ?? ""}`}>{f.severity}</span><div className="muted" style={{ fontSize: 11 }}>{f.area}</div></td>
+      <td><code>{f.object}</code><div style={{ fontSize: 12 }}>{f.item}</div></td>
+      <td>{f.powercenter && <div><span className="muted">PowerCenter:</span> {f.powercenter}</div>}<div><span className="muted">IDMC:</span> {f.idmc}</div></td>
+      <td>
+        {f.replacement}
+        <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+          <span className="badge">{BASIS_TEXT[f.basis] ?? f.basis}</span> <Chips ids={f.evidence_ids} onPick={onPick} />
+          {f.reference && <> <a href={f.reference} target="_blank" rel="noreferrer">reference</a></>}
+        </div>
+        {f.quote && <pre style={{ margin: "4px 0 0", fontSize: 11 }}>{f.quote}</pre>}
+      </td>
+    </tr>
+  );
+}
 
 function Chips({ ids, onPick }: { ids: string[]; onPick: (id: string) => void }) {
   return <>{ids.map((id) => <button key={id} type="button" className="chip" onClick={() => onPick(id)}>{id}</button>)}</>;
@@ -60,7 +81,7 @@ export function MappingDesignPanel({ incidentId, onPick, refreshKey }: { inciden
 
   return (
     <div className="panel">
-      <h2>Mapping design checks</h2>
+      <h2>Mapping design and migration checks</h2>
       {d.definition ? (
         <p className="muted" style={{ marginTop: 0 }}>
           Mapping definition: <b>{d.definition.name}</b> ({d.definition.folder}) from {d.definition.filename}: {d.definition.instances} objects,{" "}
@@ -71,7 +92,8 @@ export function MappingDesignPanel({ incidentId, onPick, refreshKey }: { inciden
       ) : (
         <p className="muted" style={{ marginTop: 0 }}>
           Checks below use the log only. Upload the PowerCenter export of the mapping (Repository Manager or Designer, Export Objects, XML)
-          to check every field's datatype, precision and length along the mapping. Re-run the analysis afterwards so Claude uses it.
+          to check every field's datatype, precision and length along the mapping, and what will not carry over to IDMC. Re-run the
+          analysis afterwards so Claude uses it.
         </p>
       )}
       {canUpload && (
@@ -89,6 +111,52 @@ export function MappingDesignPanel({ incidentId, onPick, refreshKey }: { inciden
           <tbody>{d.findings.map((f) => <FindingRow key={f.id} f={f} onPick={onPick} />)}</tbody>
         </table>
       )}
+      {d.migration.length > 0 && (
+        <>
+          <h3 style={{ marginTop: 14 }}>PowerCenter to IDMC migration</h3>
+          <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>
+            {d.migration.filter((f) => f.severity === "blocker").length} blockers, {d.migration.filter((f) => f.severity === "change").length} changes.
+            Rules come from Informatica&apos;s PowerCenter to cloud conversion, datatype and function references; confirm against your IDMC release.
+          </p>
+          <table className="timeline">
+            <thead><tr><th>Finding</th><th>Object</th><th>What happens</th><th>Replacement</th></tr></thead>
+            <tbody>{d.migration.map((f) => <MigrationRow key={f.id} f={f} onPick={onPick} />)}</tbody>
+          </table>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Claude's migration changes, shown inside the analysis. */
+export function MigrationChanges({ a, onPick }: { a: RootCauseAnalysis; onPick: (id: string) => void }) {
+  const m = a.migration;
+  if (!m || !m.applies || (!m.changes.length && !m.notes)) return null;
+  return (
+    <div className="panel">
+      <h2>PowerCenter to IDMC changes</h2>
+      {m.changes.length > 0 && (
+        <table className="timeline">
+          <thead><tr><th>Object</th><th>PowerCenter</th><th>IDMC</th><th>Change</th></tr></thead>
+          <tbody>
+            {m.changes.map((c, i) => (
+              <tr key={i}>
+                <td><code>{c.object}</code><div style={{ fontSize: 12 }}>{c.item}</div></td>
+                <td>{c.powercenter}</td>
+                <td>{c.idmc}</td>
+                <td>
+                  {c.change}
+                  <div style={{ fontSize: 12 }}>
+                    <span className="badge">{BASIS_TEXT[c.basis] ?? c.basis}</span> <Chips ids={c.evidence_ids} onPick={onPick} />
+                    {c.finding_ids.map((f) => <span key={f} className="badge">{f}</span>)}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {m.notes && <p>{m.notes}</p>}
     </div>
   );
 }
