@@ -7,12 +7,13 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..analysis.analyzer import AnalysisError, ModelCall, analyze
-from ..analysis.prompt import build_user_message
+from ..analysis.prompt import PreviousAttempt, build_user_message
 from ..config import get_settings
-from ..models import AIUsageEvent, Analysis, Incident, LogEventRow
+from ..models import AIUsageEvent, Analysis, AnalysisFeedback, Incident, LogEventRow
 from ..parsing.base import LogEvent, ParsedLog, Platform
 from ..parsing.parser import parse_log
 from ..parsing.triage import fingerprint, preliminary_category, select_evidence, select_primary_error
@@ -129,8 +130,65 @@ def create_incident(
     return incident
 
 
+# Feedback verdicts that ask for a different answer. "worked" confirms an attempt instead.
+REJECTING_VERDICTS = ("partly_right", "wrong", "not_helpful")
+FEEDBACK_PURPOSE = "feedback_reanalysis"
+# Earlier rejected attempts sent back to Claude, newest last. Older ones are summarised away.
+MAX_PREVIOUS_ATTEMPTS = 5
+
+
+def previous_attempts(db: Session, incident_id: uuid.UUID) -> list[PreviousAttempt]:
+    """Every rejected attempt of this incident with the engineer's latest verdict on it, oldest first."""
+    rows = db.execute(
+        select(Analysis, AnalysisFeedback)
+        .join(AnalysisFeedback, AnalysisFeedback.analysis_id == Analysis.id)
+        .where(Analysis.incident_id == incident_id, Analysis.status == "succeeded")
+        .order_by(Analysis.attempt, AnalysisFeedback.created_at)
+    ).all()
+    latest: dict[uuid.UUID, tuple[Analysis, AnalysisFeedback]] = {}
+    for a, f in rows:
+        latest[a.id] = (a, f)  # later feedback on the same attempt wins
+    out = []
+    for a, f in latest.values():
+        if f.verdict not in REJECTING_VERDICTS:
+            continue
+        rc = (a.result or {}).get("root_cause") or {}
+        out.append(
+            PreviousAttempt(
+                attempt=a.attempt,
+                root_cause=rc.get("statement", "(no root cause recorded)"),
+                evidence_status=rc.get("evidence_status", "unknown"),
+                remediation=[r.get("step", "") for r in (a.result or {}).get("remediation", [])],
+                verdict=f.verdict,
+                reason=f.reason,
+                tried=f.tried,
+            )
+        )
+    return out[-MAX_PREVIOUS_ATTEMPTS:]
+
+
+def reinvestigations_used(db: Session, incident_id: uuid.UUID) -> int:
+    return db.scalar(
+        select(func.count()).select_from(Analysis).where(Analysis.incident_id == incident_id, Analysis.feedback_id.is_not(None))
+    ) or 0
+
+
+def record_feedback(db: Session, *, incident: Incident, analysis: Analysis, verdict: str, reason: str, tried: str,
+                    reinvestigate: bool, user_id: uuid.UUID | None, user_email: str | None) -> AnalysisFeedback:
+    fb = AnalysisFeedback(
+        tenant_id=incident.tenant_id, incident_id=incident.id, analysis_id=analysis.id, user_id=user_id,
+        user_email=user_email, verdict=verdict, reason=reason.strip(), tried=tried.strip(),
+        reinvestigation_requested=reinvestigate,
+    )
+    db.add(fb)
+    db.flush()
+    return fb
+
+
 def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = None,
-                 purpose: str = "incident_analysis") -> Analysis:
+                 purpose: str = "incident_analysis", feedback_id: uuid.UUID | None = None) -> Analysis:
+    """Investigate the incident. With `feedback_id` this is a re-investigation: every attempt an
+    engineer rejected so far (root cause, fix, reason, what they tried) goes to Claude as context."""
     settings = get_settings()
     incident = db.get(Incident, incident_id)
     if incident is None:
@@ -148,6 +206,8 @@ def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = N
     apply_triage(incident, t, source_meta)
     db.flush()
     similar = find_similar(db, incident)
+    # Rejected attempts are context for every later run, not only the one the feedback started.
+    earlier = previous_attempts(db, incident.id)
     user_message = build_user_message(
         platform=incident.platform,
         facts=incident.facts or {},
@@ -160,9 +220,11 @@ def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = N
         omitted_problem_count=t.omitted_problems,
         similar=similar,
         recurrence_count=recurrence_count(db, incident),
+        previous_attempts=earlier,
     )
+    attempt = (db.scalar(select(func.max(Analysis.attempt)).where(Analysis.incident_id == incident.id)) or 0) + 1
     try:
-        outcome = analyze(user_message, t.evidence, call=call)
+        outcome = analyze(user_message, t.evidence, call=call, has_feedback=bool(earlier))
     except AnalysisError as exc:
         analysis = Analysis(incident_id=incident.id, status="failed", model=settings.claude_model, error=str(exc))
         analysis.transient_error = exc.transient
@@ -188,6 +250,8 @@ def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = N
         incident.severity = outcome.result.severity
         incident.category = outcome.result.category
         incident.analysis_error = None
+    analysis.attempt = attempt
+    analysis.feedback_id = feedback_id
     db.add(analysis)
     db.flush()
     db.add(
@@ -216,9 +280,12 @@ def resolve_incident(db: Session, incident: Incident, notes: str) -> Incident:
     return incident
 
 
-def analysis_task(incident_id: uuid.UUID) -> None:
+def analysis_task(incident_id: uuid.UUID, feedback_id: uuid.UUID | None = None) -> None:
     """Entry point for FastAPI background tasks: opens its own DB session."""
     from ..db import session_factory
 
     with session_factory()() as db:
-        run_analysis(db, incident_id)
+        if feedback_id is None:
+            run_analysis(db, incident_id)
+        else:
+            run_analysis(db, incident_id, purpose=FEEDBACK_PURPOSE, feedback_id=feedback_id)

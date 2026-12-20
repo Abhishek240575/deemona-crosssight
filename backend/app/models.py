@@ -275,12 +275,43 @@ class Analysis(Base):
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     similar_incident_ids: Mapped[list] = mapped_column(JsonType, default=list)
+    # 1 for the first investigation of an incident, then +1 for each later one.
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    # The engineer feedback this attempt was asked to address (None for a plain run).
+    feedback_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("analysis_feedback.id", ondelete="SET NULL", use_alter=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     incident: Mapped[Incident] = relationship(back_populates="analyses")
+    feedback: Mapped[list[AnalysisFeedback]] = relationship(
+        back_populates="analysis", cascade="all, delete-orphan", order_by="AnalysisFeedback.created_at",
+        foreign_keys="AnalysisFeedback.analysis_id",
+    )
 
     # Not stored: set by run_analysis when the failure is worth retrying unchanged (see AnalysisError).
     transient_error = False
+
+
+class AnalysisFeedback(Base):
+    """An engineer's verdict on one analysis: did the proposed root cause and fix hold up?
+    A rejection with a reason is what the next attempt is asked to address."""
+
+    __tablename__ = "analysis_feedback"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
+    analysis_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("analyses.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    user_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    verdict: Mapped[str] = mapped_column(String(20))  # worked | partly_right | wrong | not_helpful
+    reason: Mapped[str] = mapped_column(Text, default="")
+    tried: Mapped[str] = mapped_column(Text, default="")  # what the engineer tried and what happened
+    reinvestigation_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    analysis: Mapped[Analysis] = relationship(back_populates="feedback", foreign_keys=[analysis_id])
 
 
 class AIUsageEvent(Base):

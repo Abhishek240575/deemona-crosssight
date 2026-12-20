@@ -37,7 +37,7 @@ export type RootCauseAnalysis = {
     statement: string;
     evidence_status: EvidenceStatus;
     evidence_ids: string[];
-    reasoning: { statement: string; basis: "log" | "general_knowledge"; evidence_ids: string[] }[];
+    reasoning: { statement: string; basis: "log" | "general_knowledge" | "engineer_feedback"; evidence_ids: string[] }[];
   };
   alternatives: Alternative[];
   verification_checks: { applies_to: number; check: string; how: string; expected_if_confirmed: string }[];
@@ -46,6 +46,20 @@ export type RootCauseAnalysis = {
   missing_information: string[];
   similar_incident_notes: string;
   human_review: { required: boolean; reasons: string[] };
+  feedback_review?: string;
+};
+
+export type FeedbackVerdict = "worked" | "partly_right" | "wrong" | "not_helpful";
+
+export type Feedback = {
+  id: string;
+  analysis_id: string;
+  verdict: FeedbackVerdict;
+  reason: string;
+  tried: string;
+  user_email: string | null;
+  reinvestigation_requested: boolean;
+  created_at: string;
 };
 
 export type Analysis = {
@@ -58,6 +72,9 @@ export type Analysis = {
   input_tokens: number | null;
   output_tokens: number | null;
   created_at: string;
+  attempt: number;
+  feedback_id: string | null;
+  feedback: Feedback[];
 };
 
 export type IncidentSummary = {
@@ -109,6 +126,8 @@ export type IncidentDetail = IncidentSummary & {
   latest_analysis: Analysis | null;
   similar: SimilarIncident[];
   recurrence_count: number;
+  reinvestigations_used: number;
+  reinvestigations_limit: number;
 };
 
 export type Connector = {
@@ -782,6 +801,9 @@ export const api = {
     request<IncidentDetail>(`/api/incidents/paste`, json(body)),
   reanalyze: (id: string) => request<IncidentDetail>(`/api/incidents/${id}/analyze`, { method: "POST" }),
   resolve: (id: string, notes: string) => request<IncidentDetail>(`/api/incidents/${id}/resolve`, json({ notes })),
+  listAnalyses: (id: string) => request<Analysis[]>(`/api/incidents/${id}/analyses`),
+  giveFeedback: (id: string, analysisId: string, body: { verdict: FeedbackVerdict; reason: string; tried: string; reinvestigate: boolean }) =>
+    request<IncidentDetail>(`/api/incidents/${id}/analyses/${analysisId}/feedback`, json(body)),
   listConnectors: () => request<Connector[]>(`/api/connectors`),
   createConnector: (body: { name: string; login_url: string; username: string; secret_env?: string; password?: string }) =>
     request<Connector>(`/api/connectors`, json(body)),

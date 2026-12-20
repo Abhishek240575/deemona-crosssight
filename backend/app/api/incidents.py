@@ -13,6 +13,7 @@ from ..parsing.base import Platform
 from ..schemas import (
     AnalysisOut,
     EventOut,
+    FeedbackIn,
     IncidentDetail,
     IncidentList,
     IncidentSummary,
@@ -21,7 +22,14 @@ from ..schemas import (
     ResolveIn,
     SimilarOut,
 )
-from ..services.incidents import analysis_task, create_incident, resolve_incident
+from ..services.incidents import (
+    REJECTING_VERDICTS,
+    analysis_task,
+    create_incident,
+    record_feedback,
+    reinvestigations_used,
+    resolve_incident,
+)
 from ..services.similarity import find_similar, recurrence_count
 from ..security import audit
 from ..security.deps import AuthContext, require
@@ -87,6 +95,8 @@ def _detail(db: Session, incident: Incident) -> IncidentDetail:
         latest_analysis=AnalysisOut.model_validate(latest) if latest else None,
         similar=[SimilarOut(**{k: v for k, v in s.__dict__.items() if k != "primary_error_message"}) for s in find_similar(db, incident)],
         recurrence_count=recurrence_count(db, incident),
+        reinvestigations_used=reinvestigations_used(db, incident.id),
+        reinvestigations_limit=get_settings().feedback_max_reinvestigations,
     )
 
 
@@ -229,6 +239,46 @@ def reanalyze(incident_id: uuid.UUID, background: BackgroundTasks,
     _schedule(background, incident, True, ctx)
     audit.record(db, ctx, "incident.analyze", target_type="incident", target_id=incident.id)
     db.commit()
+    return _detail(db, incident)
+
+
+@router.post("/{incident_id}/analyses/{analysis_id}/feedback", response_model=IncidentDetail, status_code=201)
+def give_feedback(incident_id: uuid.UUID, analysis_id: uuid.UUID, body: FeedbackIn, background: BackgroundTasks,
+                  ctx: AuthContext = Depends(require(Perm.INCIDENTS_RESOLVE)), db: Session = Depends(get_db)):
+    """Record whether an analysis' root cause and fix held up. A rejection (wrong, partly right,
+    not helpful) can start a new investigation that is given every rejected attempt and the
+    engineer's reasons; each attempt stays in the incident's history."""
+    incident = _get(db, incident_id, ctx)
+    analysis = db.get(Analysis, analysis_id)
+    if analysis is None or analysis.incident_id != incident.id:
+        raise HTTPException(404, "Analysis not found.")
+    if analysis.status != "succeeded":
+        raise HTTPException(409, "Only a completed analysis can be given feedback.")
+    settings = get_settings()
+    wants_rerun = body.reinvestigate and body.verdict in REJECTING_VERDICTS
+    if wants_rerun:
+        if not ctx.can(Perm.INCIDENTS_ANALYZE):
+            raise HTTPException(403, "You can record feedback, but your role cannot start a new investigation.")
+        if not settings.analysis_enabled:
+            raise HTTPException(503, "Claude analysis is disabled (CROSSSIGHT_ANALYSIS_ENABLED=false).")
+        if incident.status == "analyzing":
+            raise HTTPException(409, "An analysis is already running for this incident.")
+        if reinvestigations_used(db, incident.id) >= settings.feedback_max_reinvestigations:
+            raise HTTPException(
+                429,
+                f"This incident has had {settings.feedback_max_reinvestigations} re-investigations from feedback, the limit "
+                "(CROSSSIGHT_FEEDBACK_MAX_REINVESTIGATIONS). Save the feedback without re-investigating, or record the real cause.",
+            )
+    fb = record_feedback(db, incident=incident, analysis=analysis, verdict=body.verdict, reason=body.reason,
+                         tried=body.tried, reinvestigate=wants_rerun, user_id=ctx.user.id, user_email=ctx.user.email)
+    audit.record(db, ctx, "incident.feedback", target_type="incident", target_id=incident.id,
+                 details={"analysis_id": str(analysis.id), "attempt": analysis.attempt, "verdict": body.verdict,
+                          "reinvestigate": wants_rerun})
+    if wants_rerun:
+        incident.status = "analyzing"
+        background.add_task(analysis_task, incident.id, fb.id)
+    db.commit()
+    db.refresh(incident)
     return _detail(db, incident)
 
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { CopilotPanel } from "@/components/Copilot";
+import { AttemptHistory, FeedbackPanel } from "@/components/Feedback";
 import { RemediationPanel } from "@/components/Remediation";
 import { SlaPanel } from "@/components/SlaPanel";
 import { api, browserTimeZone, EvidenceEvent, IncidentDetail, label, RootCauseAnalysis } from "@/lib/api";
@@ -172,14 +173,18 @@ function Checks({ checks }: { checks: RootCauseAnalysis["verification_checks"] }
   );
 }
 
-function AnalysisView({ a, onPick }: { a: RootCauseAnalysis; onPick: (id: string) => void }) {
+function AnalysisView({ a, attempt, onPick }: { a: RootCauseAnalysis; attempt: number; onPick: (id: string) => void }) {
   const rc = a.root_cause;
   const fromLog = rc.reasoning.filter((r) => r.basis === "log");
   const fromKnowledge = rc.reasoning.filter((r) => r.basis === "general_knowledge");
+  const fromFeedback = rc.reasoning.filter((r) => r.basis === "engineer_feedback");
   return (
     <>
       <div className="panel">
-        <h2>Analysis</h2>
+        <h2>Analysis{attempt > 1 ? <span className="muted" style={{ fontWeight: 400 }}> · attempt {attempt}</span> : null}</h2>
+        {a.feedback_review && (
+          <div className="banner info"><b>What changed after your feedback:</b> {a.feedback_review}</div>
+        )}
         <div className="row" style={{ marginBottom: 8 }}>
           <span className={`badge ev-${rc.evidence_status}`}>{STATUS_TEXT[rc.evidence_status] ?? rc.evidence_status}</span>
           <span className={`badge sev-${a.severity}`}>{a.severity}</span>
@@ -198,6 +203,13 @@ function AnalysisView({ a, onPick }: { a: RootCauseAnalysis; onPick: (id: string
           <>
             <h3>From general product knowledge <span className="badge">not in this log</span></h3>
             <ul>{fromKnowledge.map((r, i) => <li key={i}>{r.statement}{r.evidence_ids.length > 0 && <> <EvidenceChips ids={r.evidence_ids} onPick={onPick} /></>}</li>)}</ul>
+          </>
+        )}
+
+        {fromFeedback.length > 0 && (
+          <>
+            <h3>From your team's feedback <span className="badge">reported by an engineer</span></h3>
+            <ul>{fromFeedback.map((r, i) => <li key={i}>{r.statement}</li>)}</ul>
           </>
         )}
 
@@ -355,8 +367,12 @@ export default function IncidentPage() {
 
           <LogProves incident={incident} a={result} onPick={pick} />
 
-          {result ? (
-            <AnalysisView a={result} onPick={pick} />
+          {result && analysis ? (
+            <>
+              <AnalysisView a={result} attempt={analysis.attempt} onPick={pick} />
+              {incident.status !== "analyzing" && <FeedbackPanel incident={incident} analysis={analysis} onChange={setIncident} />}
+              <AttemptHistory incident={incident} />
+            </>
           ) : legacy ? (
             <div className="banner info">This incident's analysis was made with an earlier report format. Click <b>Re-run analysis</b> for the evidence-first report.</div>
           ) : (

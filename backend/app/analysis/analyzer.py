@@ -76,7 +76,7 @@ def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | 
     return parsed, response.model, getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
 
 
-def validate_evidence(result: RootCauseAnalysis, known_ids: set[str]) -> list[str]:
+def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedback: bool = False) -> list[str]:
     """Remove citations of evidence ids that were not in the input, and keep the evidence
     labels honest: a claim marked as shown by the log must cite the log. Reports each fix."""
     warnings: list[str] = []
@@ -103,6 +103,9 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str]) -> list[st
     rc.evidence_ids = clean(rc.evidence_ids, "the root cause")
     for n, step in enumerate(rc.reasoning):
         step.evidence_ids = clean(step.evidence_ids, f"reasoning step {n + 1}")
+        if step.basis == "engineer_feedback" and not has_feedback:
+            step.basis = "general_knowledge"
+            warnings.append(f"Reasoning step {n + 1} cited engineer feedback, but none was supplied; relabelled as general knowledge.")
         if step.basis == "log" and not step.evidence_ids:
             step.basis = "general_knowledge"
             warnings.append(f"Reasoning step {n + 1} claimed to come from the log but cites no log record; relabelled as general knowledge.")
@@ -122,14 +125,20 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str]) -> list[st
             warnings.append(f"Dropped verification check pointing at missing alternative {c.applies_to}.")
     result.verification_checks = valid_checks
 
+    if not has_feedback and result.feedback_review:
+        result.feedback_review = ""
+    if has_feedback and not result.feedback_review.strip():
+        warnings.append("The engineer's feedback was supplied but the analysis did not say how it addressed it.")
+
     if warnings and not result.human_review.required:
         result.human_review.required = True
         result.human_review.reasons.append("Automatic checks had to correct the analysis' evidence citations.")
     return warnings
 
 
-def analyze(user_message: str, evidence: Sequence[LogEvent], call: ModelCall | None = None) -> AnalysisOutcome:
+def analyze(user_message: str, evidence: Sequence[LogEvent], call: ModelCall | None = None,
+            has_feedback: bool = False) -> AnalysisOutcome:
     call = call or _claude_call
     result, model, tin, tout = call(SYSTEM_PROMPT, user_message)
-    warnings = validate_evidence(result, {e.evidence_id for e in evidence})
+    warnings = validate_evidence(result, {e.evidence_id for e in evidence}, has_feedback=has_feedback)
     return AnalysisOutcome(result=result, model=model, input_tokens=tin, output_tokens=tout, warnings=warnings)

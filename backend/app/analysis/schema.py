@@ -46,10 +46,10 @@ class Consequence(BaseModel):
 
 class ReasoningStep(BaseModel):
     statement: str
-    basis: Literal["log", "general_knowledge"] = Field(
-        description="'log' when the statement is shown by the cited log records; 'general_knowledge' when it relies on what an Oracle/database/Informatica/OS error usually means rather than on this log"
+    basis: Literal["log", "general_knowledge", "engineer_feedback"] = Field(
+        description="'log' when the statement is shown by the cited log records; 'general_knowledge' when it relies on what an Oracle/database/Informatica/OS error usually means rather than on this log; 'engineer_feedback' when it rests on what an engineer reported in <previous_attempts> (what they checked, tried or observed)"
     )
-    evidence_ids: list[str] = Field(description="Required when basis is 'log'; may be empty for general_knowledge")
+    evidence_ids: list[str] = Field(description="Required when basis is 'log'; may be empty otherwise")
 
 
 class RootCause(BaseModel):
@@ -102,3 +102,7 @@ class RootCauseAnalysis(BaseModel):
     missing_information: list[str] = Field(description="Information not present in the log that would change or confirm the conclusion")
     similar_incident_notes: str = Field(description="How the supplied similar past incidents relate to this one; empty string if none were supplied or none are relevant")
     human_review: HumanReview
+    feedback_review: str = Field(
+        default="",
+        description="Empty string when no <previous_attempts> were supplied. Otherwise, plainly: which earlier root cause or fix the engineer rejected, what their feedback rules out, and how this attempt differs. If the log still points to the same cause, say so and explain why the feedback does not rule it out"
+    )

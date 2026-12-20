@@ -114,7 +114,7 @@ def overview(
         SELECT count(*) AS total,
                count(*) FILTER (WHERE status = 'succeeded') AS succeeded,
                count(*) FILTER (WHERE status = 'failed') AS failed
-        FROM ai_usage_events WHERE tenant_id = :t AND created_at >= :since AND purpose IN ('incident_analysis', 'auto_incident_analysis')
+        FROM ai_usage_events WHERE tenant_id = :t AND created_at >= :since AND purpose IN ('incident_analysis', 'auto_incident_analysis', 'feedback_reanalysis')
         """,
         **p,
     )
