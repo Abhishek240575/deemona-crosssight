@@ -76,7 +76,8 @@ def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | 
     return parsed, response.model, getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
 
 
-def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedback: bool = False) -> list[str]:
+def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedback: bool = False,
+                      finding_ids: set[str] | None = None) -> list[str]:
     """Remove citations of evidence ids that were not in the input, and keep the evidence
     labels honest: a claim marked as shown by the log must cite the log. Reports each fix."""
     warnings: list[str] = []
@@ -125,6 +126,21 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedba
             warnings.append(f"Dropped verification check pointing at missing alternative {c.applies_to}.")
     result.verification_checks = valid_checks
 
+    known_findings = finding_ids or set()
+    for n, fc in enumerate(result.mapping_design.field_changes):
+        fc.evidence_ids = clean(fc.evidence_ids, f"mapping design change {n + 1}")
+        kept = [i for i in fc.finding_ids if i in known_findings]
+        for i in fc.finding_ids:
+            if i not in known_findings:
+                warnings.append(f"Removed unknown design finding id {i!r} cited in mapping design change {n + 1}.")
+        fc.finding_ids = list(dict.fromkeys(kept))
+        if fc.basis == "log" and not fc.evidence_ids:
+            fc.basis = "general_knowledge"
+            warnings.append(f"Mapping design change {n + 1} claimed to come from the log but cites no log record; relabelled as general knowledge.")
+        if fc.basis == "mapping_definition" and not fc.finding_ids and not known_findings:
+            fc.basis = "general_knowledge"
+            warnings.append(f"Mapping design change {n + 1} claimed to come from a mapping definition, but none was supplied; relabelled as general knowledge.")
+
     if not has_feedback and result.feedback_review:
         result.feedback_review = ""
     if has_feedback and not result.feedback_review.strip():
@@ -137,8 +153,9 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedba
 
 
 def analyze(user_message: str, evidence: Sequence[LogEvent], call: ModelCall | None = None,
-            has_feedback: bool = False) -> AnalysisOutcome:
+            has_feedback: bool = False, finding_ids: set[str] | None = None) -> AnalysisOutcome:
     call = call or _claude_call
     result, model, tin, tout = call(SYSTEM_PROMPT, user_message)
-    warnings = validate_evidence(result, {e.evidence_id for e in evidence}, has_feedback=has_feedback)
+    warnings = validate_evidence(result, {e.evidence_id for e in evidence}, has_feedback=has_feedback,
+                                 finding_ids=finding_ids)
     return AnalysisOutcome(result=result, model=model, input_tokens=tin, output_tokens=tout, warnings=warnings)

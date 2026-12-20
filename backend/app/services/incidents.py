@@ -17,6 +17,7 @@ from ..models import AIUsageEvent, Analysis, AnalysisFeedback, Incident, LogEven
 from ..parsing.base import LogEvent, ParsedLog, Platform
 from ..parsing.parser import parse_log
 from ..parsing.triage import fingerprint, preliminary_category, select_evidence, select_primary_error
+from .mapping_design import findings_for, prompt_definition
 from .similarity import find_similar, recurrence_count
 
 log = logging.getLogger(__name__)
@@ -208,6 +209,7 @@ def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = N
     similar = find_similar(db, incident)
     # Rejected attempts are context for every later run, not only the one the feedback started.
     earlier = previous_attempts(db, incident.id)
+    findings = findings_for(incident, t.evidence)
     user_message = build_user_message(
         platform=incident.platform,
         facts=incident.facts or {},
@@ -221,10 +223,13 @@ def run_analysis(db: Session, incident_id: uuid.UUID, call: ModelCall | None = N
         similar=similar,
         recurrence_count=recurrence_count(db, incident),
         previous_attempts=earlier,
+        design_findings=[f.to_dict() for f in findings],
+        mapping_definition=prompt_definition(incident, t.evidence, findings),
     )
     attempt = (db.scalar(select(func.max(Analysis.attempt)).where(Analysis.incident_id == incident.id)) or 0) + 1
     try:
-        outcome = analyze(user_message, t.evidence, call=call, has_feedback=bool(earlier))
+        outcome = analyze(user_message, t.evidence, call=call, has_feedback=bool(earlier),
+                          finding_ids={f.id for f in findings})
     except AnalysisError as exc:
         analysis = Analysis(incident_id=incident.id, status="failed", model=settings.claude_model, error=str(exc))
         analysis.transient_error = exc.transient

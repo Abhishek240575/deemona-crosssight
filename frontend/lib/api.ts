@@ -47,6 +47,37 @@ export type RootCauseAnalysis = {
   similar_incident_notes: string;
   human_review: { required: boolean; reasons: string[] };
   feedback_review?: string;
+  mapping_design?: {
+    applies: boolean;
+    field_changes: {
+      object: string; field: string; current: string; recommended: string; change: string;
+      basis: "log" | "mapping_definition" | "general_knowledge"; evidence_ids: string[]; finding_ids: string[];
+    }[];
+    notes: string;
+  };
+};
+
+export type DesignFinding = {
+  id: string;
+  severity: "error" | "warning" | "info";
+  kind: string;
+  basis: "log" | "mapping_definition" | "general_knowledge";
+  object: string;
+  field: string;
+  current: string;
+  recommended: string;
+  reason: string;
+  evidence_ids: string[];
+  quote: string;
+  reference: string;
+};
+
+export type MappingDesign = {
+  definition: {
+    name: string; folder: string; platform: string; filename: string | null; instances: number; fields: number;
+    links: number; other_mappings: string[]; high_precision: string | null;
+  } | null;
+  findings: DesignFinding[];
 };
 
 export type FeedbackVerdict = "worked" | "partly_right" | "wrong" | "not_helpful";
@@ -801,6 +832,10 @@ export const api = {
     request<IncidentDetail>(`/api/incidents/paste`, json(body)),
   reanalyze: (id: string) => request<IncidentDetail>(`/api/incidents/${id}/analyze`, { method: "POST" }),
   resolve: (id: string, notes: string) => request<IncidentDetail>(`/api/incidents/${id}/resolve`, json({ notes })),
+  mappingDesign: (id: string) => request<MappingDesign>(`/api/incidents/${id}/mapping-design`),
+  uploadMappingDefinition: (id: string, form: FormData) =>
+    request<MappingDesign>(`/api/incidents/${id}/mapping-definition`, { method: "POST", body: form }),
+  removeMappingDefinition: (id: string) => request<MappingDesign>(`/api/incidents/${id}/mapping-definition`, { method: "DELETE" }),
   listAnalyses: (id: string) => request<Analysis[]>(`/api/incidents/${id}/analyses`),
   giveFeedback: (id: string, analysisId: string, body: { verdict: FeedbackVerdict; reason: string; tried: string; reinvestigate: boolean }) =>
     request<IncidentDetail>(`/api/incidents/${id}/analyses/${analysisId}/feedback`, json(body)),

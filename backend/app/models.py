@@ -228,6 +228,10 @@ class Incident(Base):
     recovered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Latest Claude explanation of business impact: {"text", "model", "generated_at", "facts"}.
     impact_explanation: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
+    # Parsed mapping export uploaded for this incident (app/mapping/definition.py), used by the
+    # mapping-design checks. Only the parsed structure is kept, not the uploaded XML.
+    mapping_definition: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
+    mapping_definition_filename: Mapped[str | None] = mapped_column(String(300), nullable=True)
     # Raised by an executed "escalate incident" remediation action; 0 = not escalated.
     escalation_level: Mapped[int] = mapped_column(Integer, default=0)
 

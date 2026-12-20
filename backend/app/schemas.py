@@ -87,6 +87,38 @@ class IncidentSummary(BaseModel):
     created_at: datetime
 
 
+class DesignFindingOut(BaseModel):
+    id: str
+    severity: str
+    kind: str
+    basis: str
+    object: str
+    field: str
+    current: str
+    recommended: str
+    reason: str
+    evidence_ids: list[str]
+    quote: str
+    reference: str
+
+
+class MappingDefinitionSummary(BaseModel):
+    name: str
+    folder: str
+    platform: str
+    filename: str | None
+    instances: int
+    fields: int
+    links: int
+    other_mappings: list[str]
+    high_precision: str | None
+
+
+class MappingDesignOut(BaseModel):
+    definition: MappingDefinitionSummary | None
+    findings: list[DesignFindingOut]
+
+
 class SimilarOut(BaseModel):
     id: uuid.UUID
     title: str

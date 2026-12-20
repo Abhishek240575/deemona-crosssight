@@ -82,6 +82,25 @@ class RemediationStep(BaseModel):
     requires_approval: bool = Field(description="True if the step changes data, schema, configuration or reruns production jobs")
 
 
+class FieldChange(BaseModel):
+    object: str = Field(description="Target table, source or transformation instance the change applies to")
+    field: str = Field(description="Column or port name; empty string if neither the log nor the definition names it")
+    current: str = Field(description="Datatype/precision/scale/length as the log or the mapping definition shows it, or 'not shown'")
+    recommended: str = Field(description="Concrete design: datatype with precision/scale or length (e.g. 'varchar2(80) / string(80)', 'decimal(19,4)'), or the expression to use")
+    change: str = Field(description="What to change in the mapping, target definition or table, in one or two sentences")
+    basis: Literal["log", "mapping_definition", "general_knowledge"] = Field(
+        description="'log' when the failing run's log shows the problem (cite evidence_ids); 'mapping_definition' when the uploaded definition shows it (cite finding_ids); 'general_knowledge' for documented product behaviour or good practice not shown by this run"
+    )
+    evidence_ids: list[str] = Field(description="Log evidence ids; required when basis is 'log'")
+    finding_ids: list[str] = Field(description="Ids (D1, D2, ...) from <mapping_design_findings> this change rests on; may be empty")
+
+
+class MappingDesign(BaseModel):
+    applies: bool = Field(description="True when the failure, the findings or the definition involve datatypes, precision, scale, lengths or conversions")
+    field_changes: list[FieldChange] = Field(description="The corrected design, field by field, most important first; empty when applies is false")
+    notes: str = Field(description="Anything about the design that is not one field (e.g. turn on high precision, add an error table); empty string if none")
+
+
 class HumanReview(BaseModel):
     required: bool
     reasons: list[str]
@@ -102,6 +121,10 @@ class RootCauseAnalysis(BaseModel):
     missing_information: list[str] = Field(description="Information not present in the log that would change or confirm the conclusion")
     similar_incident_notes: str = Field(description="How the supplied similar past incidents relate to this one; empty string if none were supplied or none are relevant")
     human_review: HumanReview
+    mapping_design: MappingDesign = Field(
+        default_factory=lambda: MappingDesign(applies=False, field_changes=[], notes=""),
+        description="Correct mapping design (datatypes, precision, scale, lengths, conversions) for the failing mapping or target, built on <mapping_design_findings> and <mapping_definition> when supplied",
+    )
     feedback_review: str = Field(
         default="",
         description="Empty string when no <previous_attempts> were supplied. Otherwise, plainly: which earlier root cause or fix the engineer rejected, what their feedback rules out, and how this attempt differs. If the log still points to the same cause, say so and explain why the feedback does not rule it out"

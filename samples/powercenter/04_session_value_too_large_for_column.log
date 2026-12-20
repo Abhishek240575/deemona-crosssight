@@ -1,0 +1,16 @@
+# SYNTHETIC SAMPLE for trying CrossSight. Not real Informatica output; names, hosts and IDs are made up.
+2026-12-18 02:05:00 : INFO : (52110 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6014 : Initializing session [s_m_LOAD_DIM_CUSTOMER] at [Fri Dec 18 02:05:00 2026].
+2026-12-18 02:05:00 : INFO : (52110 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6686 : Folder: [DW_CUSTOMER]
+2026-12-18 02:05:00 : INFO : (52110 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6685 : Workflow: [wf_CUSTOMER_DAILY] Run Instance Name: [] Run Id: [88412]
+2026-12-18 02:05:00 : INFO : (52110 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6101 : Mapping name: m_LOAD_DIM_CUSTOMER.
+2026-12-18 02:05:01 : INFO : (52110 | DIRECTOR) : (IS | IS_DW_PROD) : node01_dwprd : TM_6226 : Database connection [ORA_DW_TGT] user [DW_ETL]
+2026-12-18 02:05:03 : INFO : (52110 | READER_1_1_1) : (IS | IS_DW_PROD) : node01_dwprd : RR_4050 : First row returned from database to reader : (Fri Dec 18 02:05:03 2026)
+2026-12-18 02:06:40 : ERROR : (52110 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8229 : Database errors occurred: 
+ORA-12899: value too large for column "DW"."DIM_CUSTOMER"."CUSTOMER_NAME" (actual: 64, maximum: 40)
+
+Database driver error...
+Function Name : Execute Multiple
+SQL Stmt : INSERT INTO DW.DIM_CUSTOMER(CUSTOMER_KEY,CUSTOMER_ID,CUSTOMER_NAME,CREDIT_LIMIT,EMAIL) VALUES ( ?, ?, ?, ?, ?)
+2026-12-18 02:06:41 : ERROR : (52110 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8425 : ERROR: Writer execution failed.
+2026-12-18 02:06:42 : INFO : (52110 | WRITER_1_*_1) : (IS | IS_DW_PROD) : node01_dwprd : WRT_8036 : Target: DIM_CUSTOMER (Instance Name: [DIM_CUSTOMER]) Requested rows [18000] Applied rows [17998] Rejected rows [2] Affected rows [17998]
+2026-12-18 02:06:43 : ERROR : (52110 | MAPPING) : (IS | IS_DW_PROD) : node01_dwprd : TM_6020 : Session [s_m_LOAD_DIM_CUSTOMER] completed with failure.
