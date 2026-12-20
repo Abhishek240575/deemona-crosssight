@@ -29,6 +29,8 @@ CASES = [
      "file_not_found", {"folder": "DW_PROCUREMENT", "mapping": "m_STG_VENDOR_FEED"}),
     ("powercenter/03_session_target_tablespace_full.log", Platform.POWERCENTER, "pc_session", 9, "WRT_8229", ["ORA-01653"],
      "resource_exhaustion", {"rows_written": "1240000", "rows_rejected": "10000"}),
+    ("powercenter/04_session_value_too_large_for_column.log", Platform.POWERCENTER, "pc_session", 8, "WRT_8229", ["ORA-12899"],
+     "schema_mismatch", {"folder": "DW_CUSTOMER", "mapping": "m_LOAD_DIM_CUSTOMER", "session": "s_m_LOAD_DIM_CUSTOMER"}),
 ]
 
 

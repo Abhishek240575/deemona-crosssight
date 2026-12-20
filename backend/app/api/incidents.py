@@ -14,6 +14,7 @@ from ..schemas import (
     AnalysisOut,
     EventOut,
     FeedbackIn,
+    MappingDesignOut,
     IncidentDetail,
     IncidentList,
     IncidentSummary,
@@ -30,6 +31,8 @@ from ..services.incidents import (
     reinvestigations_used,
     resolve_incident,
 )
+from ..mapping.powercenter_xml import MappingParseError, parse_export
+from ..services import mapping_design
 from ..services.similarity import find_similar, recurrence_count
 from ..security import audit
 from ..security.deps import AuthContext, require
@@ -280,6 +283,63 @@ def give_feedback(incident_id: uuid.UUID, analysis_id: uuid.UUID, body: Feedback
     db.commit()
     db.refresh(incident)
     return _detail(db, incident)
+
+
+MAX_MAPPING_EXPORT_BYTES = 20 * 1024 * 1024
+
+
+def _design(incident: Incident) -> MappingDesignOut:
+    return MappingDesignOut(
+        definition=mapping_design.summary(incident),
+        findings=[f.to_dict() for f in mapping_design.findings_for(incident, incident.events)],
+    )
+
+
+@router.get("/{incident_id}/mapping-design", response_model=MappingDesignOut)
+def get_mapping_design(incident_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
+                       db: Session = Depends(get_db)):
+    """Deterministic datatype / precision / length findings from the log and, when uploaded, the
+    mapping definition. No Claude call."""
+    return _design(_get(db, incident_id, ctx))
+
+
+@router.post("/{incident_id}/mapping-definition", response_model=MappingDesignOut, status_code=201)
+async def upload_mapping_definition(
+    incident_id: uuid.UUID,
+    file: UploadFile = File(...),
+    mapping: str | None = Form(None),
+    ctx: AuthContext = Depends(require(Perm.INCIDENTS_CREATE)),
+    db: Session = Depends(get_db),
+):
+    """Attach a PowerCenter mapping export (XML). The mapping named by `mapping`, else the
+    incident's mapping from the log, else the first mapping in the file is used."""
+    incident = _get(db, incident_id, ctx)
+    data = await file.read(MAX_MAPPING_EXPORT_BYTES + 1)
+    if len(data) > MAX_MAPPING_EXPORT_BYTES:
+        raise HTTPException(413, "The export is larger than 20 MB. Export only the failing mapping and its workflow.")
+    try:
+        md = parse_export(data, mapping or incident.mapping)
+    except MappingParseError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    incident.mapping_definition = md.to_dict()
+    incident.mapping_definition_filename = (file.filename or "mapping.xml")[:300]
+    audit.record(db, ctx, "incident.mapping_definition", target_type="incident", target_id=incident.id,
+                 details={"filename": file.filename, "mapping": md.name})
+    db.commit()
+    db.refresh(incident)
+    return _design(incident)
+
+
+@router.delete("/{incident_id}/mapping-definition", response_model=MappingDesignOut)
+def delete_mapping_definition(incident_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.INCIDENTS_CREATE)),
+                              db: Session = Depends(get_db)):
+    incident = _get(db, incident_id, ctx)
+    incident.mapping_definition = None
+    incident.mapping_definition_filename = None
+    audit.record(db, ctx, "incident.mapping_definition_removed", target_type="incident", target_id=incident.id)
+    db.commit()
+    db.refresh(incident)
+    return _design(incident)
 
 
 @router.post("/{incident_id}/resolve", response_model=IncidentDetail)

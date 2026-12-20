@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { CopilotPanel } from "@/components/Copilot";
 import { AttemptHistory, FeedbackPanel } from "@/components/Feedback";
+import { DesignChanges, MappingDesignPanel } from "@/components/MappingDesign";
 import { RemediationPanel } from "@/components/Remediation";
 import { SlaPanel } from "@/components/SlaPanel";
 import { api, browserTimeZone, EvidenceEvent, IncidentDetail, label, RootCauseAnalysis } from "@/lib/api";
@@ -224,6 +225,8 @@ function AnalysisView({ a, attempt, onPick }: { a: RootCauseAnalysis; attempt: n
         <p className="muted" style={{ fontSize: 12 }}>Severity {a.severity}: {a.severity_rationale}</p>
       </div>
 
+      <DesignChanges a={a} onPick={onPick} />
+
       <div className="panel">
         <h2>Fix</h2>
         <ol>
@@ -380,6 +383,8 @@ export default function IncidentPage() {
               <div className="banner info">No analysis yet. Preliminary category from the parser: {label(incident.preliminary_category)}.</div>
             )
           )}
+
+          <MappingDesignPanel incidentId={incident.id} onPick={pick} refreshKey={`${analysis?.id ?? ""}-${incident.status}`} />
 
           <details className="panel" open={!!highlight}>
             <summary><b>All extracted log records ({incident.events.length})</b> <span className="muted">· click any id on this page to open it here</span></summary>

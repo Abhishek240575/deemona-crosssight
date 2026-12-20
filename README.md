@@ -53,6 +53,24 @@ and starting a run needs `incidents:analyze`. These Claude calls appear in the A
 `feedback_reanalysis`. API: `POST /api/incidents/{id}/analyses/{analysis_id}/feedback`, history at
 `GET /api/incidents/{id}/analyses`.
 
+## Mapping design checks
+
+CrossSight checks datatypes, precision, scale and lengths for the failing mapping (`backend/app/mapping/`), with no
+Claude call. **From the log** it reads Oracle `ORA-12899` (column, actual and maximum length), `ORA-01438`,
+`ORA-01722`, Oracle date-format errors, SQL Server "String or binary data would be truncated", PostgreSQL
+`varchar(n)` overflow, SQLSTATE 22001 / 22003, `TO_DECIMAL` / `TO_INTEGER` / `TO_DATE` conversion errors, and
+"operand cannot be converted to a number". Each finding quotes the log line and cites its evidence id. **From a
+mapping definition** (an engineer can upload the PowerCenter XML export of the mapping on the incident; only the
+parsed fields are stored, and XML entity declarations are refused) it follows every link and flags a string length
+that narrows, decimal integer digits that narrow, decimal places rounded away, a string linked straight to a number
+or date, a date written into a too-short string, decimals over 15 digits with high precision off, and decimals over
+28 digits. A definition finding on the same target column as a log finding is raised to an error and says which log
+error it explains. Every finding has a basis: `log`, `mapping_definition`, or `general_knowledge` (with an
+Informatica documentation link). The findings and the relevant part of the definition go to Claude, which returns a
+`mapping_design`: field-by-field current and recommended datatype / precision / length, the change to make, and its
+basis. Citations to unknown finding or evidence ids are removed. API: `GET /api/incidents/{id}/mapping-design`, and
+`POST` / `DELETE /api/incidents/{id}/mapping-definition`.
+
 ## SLA & Business Impact
 
 Each tenant configures an SLA per pipeline (the workflow, or session / IICS task, named in incident logs):
