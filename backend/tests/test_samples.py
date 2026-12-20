@@ -23,6 +23,8 @@ CASES = [
      "agent_or_service_unavailable", {"task": "mt_Pull_FX_Rates", "rows_read": "0"}),
     ("iics/05_data_quality_rejected_rows.log", Platform.IICS, "iics_session", 8, "WRT_8229", ["ORA-01722"],
      "source_data_quality", {"rows_read": "5120", "rows_written": "4300", "rows_rejected": "100"}),
+    ("iics/06_migrated_mapping_operand_not_number.log", Platform.IICS, "iics_session", 6, "TE_7002", [],
+     "transformation_logic", {"session": "mt_LOAD_DIM_CUSTOMER", "mapping": "m_LOAD_DIM_CUSTOMER", "rows_written": "0"}),
     ("powercenter/01_session_db_connection_no_listener.log", Platform.POWERCENTER, "pc_session", 8, "RR_4036", ["ORA-12541"],
      "database_connectivity", {"folder": "DW_FINANCE", "workflow": "wf_NIGHTLY_GL", "session": "s_m_LOAD_FACT_GL"}),
     ("powercenter/02_session_source_file_missing.log", Platform.POWERCENTER, "pc_session", 7, "FR_3000", [],

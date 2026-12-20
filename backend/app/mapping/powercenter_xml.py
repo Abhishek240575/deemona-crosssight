@@ -54,8 +54,11 @@ def parse_export(data: bytes, mapping_name: str | None = None) -> MappingDefinit
     only / first mapping when that name is not given or not found."""
     if _ENTITY.search(data):
         raise MappingParseError("The export declares XML entities, which CrossSight does not accept.")
+    unit_separator = b"\x1f" in data
     try:
-        root = ET.fromstring(data)
+        # ASCII 31 is not allowed in XML 1.0, but PowerCenter exports can contain it; read past it
+        # and report it (the PowerCenter to cloud conversion fails on it).
+        root = ET.fromstring(data.replace(b"\x1f", b" ") if unit_separator else data)
     except ET.ParseError as exc:
         raise MappingParseError(f"Not a readable XML file: {exc}") from exc
     if root.tag != "POWERMART":
@@ -77,6 +80,23 @@ def parse_export(data: bytes, mapping_name: str | None = None) -> MappingDefinit
     local = {t.get("NAME", ""): t for t in mapping.findall("TRANSFORMATION")}
 
     md = MappingDefinition(name=mapping.get("NAME", ""), folder=folder.get("NAME", ""))
+    md.export_facts = {
+        "bytes": str(len(data)),
+        "unit_separator": "yes" if unit_separator or b"&#31;" in data or b"&#x1f;" in data.lower() else "no",
+        "target_load_order_groups": str(len(mapping.findall("TARGETLOADORDER"))),
+    }
+    # Session names used by more than one workflow in the same folder.
+    dupes = []
+    for f in folders:
+        seen: dict[str, set[str]] = {}
+        for wf in f.findall("WORKFLOW"):
+            for sess in wf.findall("SESSION"):
+                seen.setdefault(sess.get("NAME", ""), set()).add(wf.get("NAME", ""))
+            for ti in wf.findall("TASKINSTANCE"):
+                if ti.get("TASKTYPE") == "Session":
+                    seen.setdefault(ti.get("TASKNAME", ti.get("NAME", "")), set()).add(wf.get("NAME", ""))
+        dupes += [f"{n} ({', '.join(sorted(w))})" for n, w in seen.items() if len(w) > 1]
+    md.export_facts["duplicate_session_names"] = "; ".join(sorted(dupes))
     md.other_mappings = [m.get("NAME", "") for _, m in mappings if m is not mapping]
 
     for inst in mapping.findall("INSTANCE"):
@@ -120,7 +140,7 @@ def parse_export(data: bytes, mapping_name: str | None = None) -> MappingDefinit
                                           c.get("TOINSTANCE", ""), c.get("TOFIELD", "")))
 
     for f in folders:
-        for s in f.findall("SESSION"):
+        for s in f.findall("SESSION") + [x for wf in f.findall("WORKFLOW") for x in wf.findall("SESSION")]:
             if s.get("MAPPINGNAME", "").lower() == md.name.lower():
                 md.session_attributes.update({a.get("NAME", ""): a.get("VALUE", "") for a in s.findall("ATTRIBUTE")})
                 md.session_attributes["session_name"] = s.get("NAME", "")

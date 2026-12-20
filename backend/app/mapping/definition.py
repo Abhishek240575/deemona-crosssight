@@ -98,6 +98,8 @@ class MappingDefinition:
     other_mappings: list[str] = field(default_factory=list)
     # Workflow-level objects in the export (tasks, variables) used by migration checks.
     workflow_objects: list[dict[str, str]] = field(default_factory=list)
+    # Facts about the export file itself (size, unusual characters, target load order groups).
+    export_facts: dict[str, str] = field(default_factory=dict)
 
     def instance(self, name: str) -> InstanceDef | None:
         low = name.lower()
@@ -126,5 +128,5 @@ class MappingDefinition:
             name=d["name"], platform=d.get("platform", "powercenter"), folder=d.get("folder", ""), instances=insts,
             connectors=[ConnectorDef(**c) for c in d.get("connectors", [])],
             session_attributes=d.get("session_attributes", {}), other_mappings=d.get("other_mappings", []),
-            workflow_objects=d.get("workflow_objects", []),
+            workflow_objects=d.get("workflow_objects", []), export_facts=d.get("export_facts", {}),
         )

@@ -292,6 +292,7 @@ def _design(incident: Incident) -> MappingDesignOut:
     return MappingDesignOut(
         definition=mapping_design.summary(incident),
         findings=[f.to_dict() for f in mapping_design.findings_for(incident, incident.events)],
+        migration=[f.to_dict() for f in mapping_design.migration_for(incident, incident.events)],
     )
 
 

@@ -8,6 +8,7 @@ from typing import Any
 
 from ..mapping.definition import MappingDefinition
 from ..mapping.design import DesignFinding, EvidenceLike, design_findings, relevant_fields, target_table
+from ..mapping.migration import MigrationFinding, migration_findings
 from ..models import Incident
 
 
@@ -17,6 +18,10 @@ def definition_of(incident: Incident) -> MappingDefinition | None:
 
 def findings_for(incident: Incident, events: Sequence[EvidenceLike]) -> list[DesignFinding]:
     return design_findings(events, definition_of(incident))
+
+
+def migration_for(incident: Incident, events: Sequence[EvidenceLike]) -> list[MigrationFinding]:
+    return migration_findings(definition_of(incident), events, incident.platform)
 
 
 def prompt_definition(incident: Incident, events: Sequence[EvidenceLike], findings: Sequence[DesignFinding]) -> dict[str, Any] | None:
