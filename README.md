@@ -209,7 +209,7 @@ UI on http://localhost:3000, API on http://localhost:8000 (OpenAPI docs at `/doc
 
 ### On Render
 
-`render.yaml` deploys the database, API and UI as a Render Blueprint on Render's free plans (a trial: services sleep when idle and the free database expires after 30 days; paid plans are about $20/month).
+`render.yaml` deploys the API and UI as a Render Blueprint on Render's free plans (a trial: services sleep when idle). The PostgreSQL database runs on Neon: [docs/neon-database.md](docs/neon-database.md).
 Step-by-step guide: [docs/deploy-render.md](docs/deploy-render.md).
 
 ### Locally
