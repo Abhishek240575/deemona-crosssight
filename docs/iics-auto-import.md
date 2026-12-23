@@ -40,6 +40,7 @@ connector you already set up on the Integrations page.
   to the activity log.
 * On Render's free plan the API sleeps after 15 minutes without requests, and nothing is checked while
   it sleeps. For automatic import to run around the clock, the API must stay awake (a paid instance, or
-  an uptime monitor calling `/api/health`).
+  an uptime monitor calling `/api/health`). That also keeps the database awake, which is more than Neon's
+  free plan allows in a month; see [neon-database.md](neon-database.md#free-plan-limits).
 * Not tested against a real IICS org: the tests answer the IICS calls with a stand-in that follows
   Informatica's API reference.

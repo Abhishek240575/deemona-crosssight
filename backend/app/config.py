@@ -2,6 +2,9 @@ from functools import lru_cache
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+NEON_HOST_SUFFIX = ".neon.tech"
 
 
 class Settings(BaseSettings):
@@ -143,11 +146,33 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def _use_psycopg_driver(cls, v: str) -> str:
-        # Hosting providers (Render, Heroku-style) hand out postgres:// or postgresql:// URLs.
+        # Hosting providers (Neon, Render, Heroku-style) hand out postgres:// or postgresql:// URLs.
+        v = v.strip()
         for prefix in ("postgres://", "postgresql://"):
             if v.startswith(prefix):
-                return "postgresql+psycopg://" + v[len(prefix):]
+                v = "postgresql+psycopg://" + v[len(prefix):]
+        # Neon only accepts TLS. Its connection strings say so; add it if that part was cut off,
+        # because libpq's default would fall back to an unencrypted attempt.
+        url = make_url(v)
+        if (url.host or "").endswith(NEON_HOST_SUFFIX) and "sslmode" not in url.query:
+            v = url.update_query_dict({"sslmode": "require"}).render_as_string(hide_password=False)
         return v
+
+    @property
+    def database_pooled(self) -> bool:
+        """True for Neon's pooled endpoint (PgBouncer in transaction mode)."""
+        host = make_url(self.database_url).host or ""
+        return host.endswith(NEON_HOST_SUFFIX) and host.split(".")[0].endswith("-pooler")
+
+    @property
+    def migration_database_url(self) -> str:
+        """Schema migrations need a direct connection, so a pooled Neon address is swapped for the
+        direct one of the same endpoint (the same host name without "-pooler")."""
+        if not self.database_pooled:
+            return self.database_url
+        url = make_url(self.database_url)
+        endpoint, _, domain = url.host.partition(".")
+        return url.set(host=f"{endpoint.removesuffix('-pooler')}.{domain}").render_as_string(hide_password=False)
 
     @field_validator("cors_origins")
     @classmethod
