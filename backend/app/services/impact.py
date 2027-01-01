@@ -12,6 +12,7 @@ import anthropic
 from pydantic import BaseModel, Field
 
 from ..analysis.analyzer import FALLBACK_BETA, AnalysisError
+from ..analysis.client import KEY_REJECTED, MissingCredentials, claude_client
 from ..config import get_settings
 
 SYSTEM_PROMPT = """You explain the business impact of a failed Informatica ETL run to business stakeholders.
@@ -36,8 +37,8 @@ ImpactCall = Callable[[str, str], tuple[ImpactExplanation, str, int | None, int 
 
 def _claude_call(system: str, user: str) -> tuple[ImpactExplanation, str, int | None, int | None]:
     settings = get_settings()
-    client = anthropic.Anthropic()
     try:
+        client = claude_client()
         response = client.beta.messages.parse(
             model=settings.claude_model,
             max_tokens=4000,
@@ -48,8 +49,10 @@ def _claude_call(system: str, user: str) -> tuple[ImpactExplanation, str, int | 
             betas=[FALLBACK_BETA],
             fallbacks="default",
         )
+    except MissingCredentials as exc:
+        raise AnalysisError(str(exc)) from exc
     except anthropic.AuthenticationError as exc:
-        raise AnalysisError("Claude credentials are missing or invalid (set ANTHROPIC_API_KEY).") from exc
+        raise AnalysisError(KEY_REJECTED) from exc
     except anthropic.RateLimitError as exc:
         raise AnalysisError("Claude rate limit reached; try again shortly.") from exc
     except anthropic.APIStatusError as exc:

@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -16,8 +16,9 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://crosssight:crosssight@localhost:5432/crosssight"
 
-    # Claude. Credentials come from ANTHROPIC_API_KEY (or an `ant auth login` profile);
-    # they are read by the Anthropic SDK directly and never stored by CrossSight.
+    # Claude. The key comes from ANTHROPIC_API_KEY (environment or .env, no CROSSSIGHT_ prefix). When
+    # it is empty the Anthropic SDK looks for an `ant auth login` profile. Never stored or logged.
+    anthropic_api_key: str = Field(default="", validation_alias="ANTHROPIC_API_KEY", repr=False)
     claude_model: str = "claude-opus-5-5"
     claude_effort: str = "high"
     claude_max_tokens: int = 16000
@@ -142,6 +143,12 @@ class Settings(BaseSettings):
         if url and "://" not in url:
             url = f"https://{url}"
         return url.rstrip("/")
+
+    @field_validator("anthropic_api_key")
+    @classmethod
+    def _clean_key(cls, v: str) -> str:
+        # Hosting dashboards keep pasted quotes, spaces and line breaks; Anthropic then answers 401.
+        return v.strip().strip("\"'").strip()
 
     @field_validator("database_url")
     @classmethod

@@ -10,6 +10,7 @@ import anthropic
 
 from ..config import get_settings
 from ..parsing.base import LogEvent
+from .client import KEY_REJECTED, MissingCredentials, claude_client
 from .prompt import SYSTEM_PROMPT
 from .schema import RootCauseAnalysis
 
@@ -42,8 +43,8 @@ ModelCall = Callable[[str, str], tuple[RootCauseAnalysis, str, int | None, int |
 
 def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | None, int | None]:
     settings = get_settings()
-    client = anthropic.Anthropic()  # ANTHROPIC_API_KEY or an `ant auth login` profile
     try:
+        client = claude_client()
         response = client.beta.messages.parse(
             model=settings.claude_model,
             max_tokens=settings.claude_max_tokens,
@@ -55,8 +56,10 @@ def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | 
             betas=[FALLBACK_BETA],
             fallbacks="default",
         )
+    except MissingCredentials as exc:
+        raise AnalysisError(str(exc)) from exc
     except anthropic.AuthenticationError as exc:
-        raise AnalysisError("Claude credentials are missing or invalid (set ANTHROPIC_API_KEY).") from exc
+        raise AnalysisError(KEY_REJECTED) from exc
     except anthropic.RateLimitError as exc:
         raise AnalysisError("Claude rate limit reached; retry the analysis shortly.", transient=True) from exc
     except anthropic.APIStatusError as exc:
