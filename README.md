@@ -25,7 +25,7 @@ for now.
 4. **History.** Finds earlier incidents with the same fingerprint (a recurrence) or a similar
    normalised error (PostgreSQL `pg_trgm`), with their resolution notes.
 5. **Analyse (Claude).** Sends the selected evidence, facts and similar incidents to Claude and gets
-   back, through structured outputs: summary, severity, category, primary error, probable and
+   back, checked against a schema: summary, severity, category, primary error, probable and
    alternative hypotheses with confidence and supporting/contradicting evidence, read-only
    verification checks, remediation steps flagged when they need approval, prevention, missing
    information and whether a human must review. CrossSight then checks every cited evidence id
@@ -189,7 +189,7 @@ Analysis runs as a background task after ingestion; the UI polls until it finish
 stored in `analyses`, so re-running keeps history. The schema is managed by Alembic migrations
 (`backend/app/migrations/`), applied automatically at start-up.
 
-Model: `claude-opus-5-5` with structured outputs, effort `high`, and the API's server-side refusal
+Model: `claude-opus-5-5` with schema-checked answers, effort `high`, and the API's server-side refusal
 fallback enabled. Change with `CROSSSIGHT_CLAUDE_MODEL` / `CROSSSIGHT_CLAUDE_EFFORT`.
 
 ## Sample logs
