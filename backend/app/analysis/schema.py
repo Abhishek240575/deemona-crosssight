@@ -1,6 +1,6 @@
-"""The structured root-cause analysis Claude must return. The API enforces this schema
-(structured outputs), and the analyzer then checks every evidence reference against the
-parsed log so the UI never shows a citation that does not exist.
+"""The structured root-cause analysis Claude must return. The analyzer validates the answer
+against this schema (it is too large for the API to enforce), then checks every evidence reference
+against the parsed log so the UI never shows a citation that does not exist.
 
 The contract is evidence-first: what the log proves comes before interpretation, every
 reasoning step says whether it rests on this log or on general product knowledge, and

@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import anthropic
+from pydantic import ValidationError
 
-from ..config import get_settings
+from ..config import Settings, get_settings
 from ..parsing.base import LogEvent
 from .client import KEY_REJECTED, MissingCredentials, claude_client
 from .prompt import SYSTEM_PROMPT
@@ -41,16 +43,65 @@ class AnalysisOutcome:
 ModelCall = Callable[[str, str], tuple[RootCauseAnalysis, str, int | None, int | None]]
 
 
+# The analysis is submitted through a tool call. Its schema is too large for the API's strict modes
+# (structured outputs, `strict: true`): they compile it to a grammar and answer 400 "The compiled grammar
+# is too large". So the tool stays non-strict, and the answer is validated here instead.
+SUBMIT_TOOL = "submit_analysis"
+MAX_SUBMISSIONS = 2
+
+
+def _submit_tool() -> dict[str, Any]:
+    schema = RootCauseAnalysis.model_json_schema()
+    schema["required"] = list(schema["properties"])  # ask for the sections that have a fallback value too
+    return {"name": SUBMIT_TOOL, "input_schema": schema,
+            "description": "Submit the finished root-cause analysis. Call it exactly once, with every field filled in."}
+
+
+def _validation_problems(exc: ValidationError) -> str:
+    return "\n".join(f"- {'.'.join(str(p) for p in e['loc']) or 'input'}: {e['msg']}"
+                     for e in exc.errors(include_url=False, include_input=False)[:20])
+
+
 def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | None, int | None]:
     settings = get_settings()
+    messages: list[dict[str, Any]] = [{"role": "user", "content": (
+        f"{user}\n\nWhen your investigation is complete, submit it by calling the {SUBMIT_TOOL} tool.")}]
+    tokens_in = tokens_out = 0
+    for _ in range(MAX_SUBMISSIONS):
+        response = _request(settings, system, messages)
+        tokens_in += response.usage.input_tokens or 0
+        tokens_out += response.usage.output_tokens or 0
+        if response.stop_reason == "refusal":
+            raise AnalysisError("Claude declined to analyse this log (refusal).")
+        if response.stop_reason == "max_tokens":
+            raise AnalysisError("Analysis was cut off at the output limit; raise CROSSSIGHT_CLAUDE_MAX_TOKENS.")
+
+        submitted = next((b for b in response.content if b.type == "tool_use"), None)
+        if submitted is None:
+            correction: Any = f"You did not submit the analysis. Call the {SUBMIT_TOOL} tool with it now."
+        else:
+            try:
+                return RootCauseAnalysis.model_validate(submitted.input), response.model, tokens_in, tokens_out
+            except ValidationError as exc:
+                problems = _validation_problems(exc)
+                log.warning("Claude submitted an analysis that does not match the schema:\n%s", problems)
+                correction = [{"type": "tool_result", "tool_use_id": submitted.id, "is_error": True,
+                               "content": f"The analysis does not match the schema. Fix these fields and call "
+                                          f"{SUBMIT_TOOL} again with the complete analysis:\n{problems}"}]
+        messages += [{"role": "assistant", "content": response.content}, {"role": "user", "content": correction}]
+    raise AnalysisError("Claude returned no valid structured analysis; run the analysis again.", transient=True)
+
+
+def _request(settings: Settings, system: str, messages: list[dict[str, Any]]) -> Any:
     try:
-        client = claude_client()
-        response = client.beta.messages.parse(
+        return claude_client().beta.messages.create(
             model=settings.claude_model,
             max_tokens=settings.claude_max_tokens,
             system=system,
-            messages=[{"role": "user", "content": user}],
-            output_format=RootCauseAnalysis,
+            messages=messages,
+            tools=[_submit_tool()],
+            # Current models reject a forced tool choice, so the prompt asks for the call.
+            tool_choice={"type": "auto", "disable_parallel_tool_use": True},
             output_config={"effort": settings.claude_effort},
             # If a safety classifier declines, the API re-runs the request on a fallback model.
             betas=[FALLBACK_BETA],
@@ -67,16 +118,6 @@ def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | 
                             transient=exc.status_code >= 500 or exc.status_code in (408, 409, 429)) from exc
     except anthropic.APIConnectionError as exc:
         raise AnalysisError("Could not reach the Claude API.", transient=True) from exc
-
-    if response.stop_reason == "refusal":
-        raise AnalysisError("Claude declined to analyse this log (refusal).")
-    if response.stop_reason == "max_tokens":
-        raise AnalysisError("Analysis was cut off at the output limit; raise CROSSSIGHT_CLAUDE_MAX_TOKENS.")
-    parsed = response.parsed_output
-    if parsed is None:
-        raise AnalysisError("Claude returned no structured analysis.")
-    usage = response.usage
-    return parsed, response.model, getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
 
 
 def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedback: bool = False,
