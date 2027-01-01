@@ -23,6 +23,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from ..analysis.analyzer import FALLBACK_BETA, AnalysisError
+from ..analysis.client import KEY_REJECTED, MissingCredentials, claude_client
 from ..config import get_settings
 from ..models import AIUsageEvent, AssistantLimit
 
@@ -61,8 +62,8 @@ AnswerCall = Callable[[str, list[dict[str, str]]], tuple[AssistantAnswer, str, i
 
 def _claude_call(system: str, messages: list[dict[str, str]]) -> tuple[AssistantAnswer, str, int | None, int | None]:
     settings = get_settings()
-    client = anthropic.Anthropic()
     try:
+        client = claude_client()
         response = client.beta.messages.parse(
             model=settings.claude_model,
             max_tokens=4000,
@@ -73,8 +74,10 @@ def _claude_call(system: str, messages: list[dict[str, str]]) -> tuple[Assistant
             betas=[FALLBACK_BETA],
             fallbacks="default",
         )
+    except MissingCredentials as exc:
+        raise AnalysisError(str(exc)) from exc
     except anthropic.AuthenticationError as exc:
-        raise AnalysisError("Claude credentials are missing or invalid (set ANTHROPIC_API_KEY).") from exc
+        raise AnalysisError(KEY_REJECTED) from exc
     except anthropic.RateLimitError as exc:
         raise AnalysisError("Claude rate limit reached; try again shortly.") from exc
     except anthropic.APIStatusError as exc:

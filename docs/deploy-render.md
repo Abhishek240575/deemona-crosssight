@@ -220,7 +220,9 @@ The IICS user only needs to read the activity log and session logs.
 
 - Pushing to the deployed branch redeploys both services automatically.
 - `ANTHROPIC_API_KEY`, the sign-in settings and any env-var IICS passwords are edited under the
-  API's **Environment** tab.
+  API's **Environment** tab. Choose **Save, rebuild, and deploy** (or **Save and deploy**): with
+  **Save only** the running API keeps the old value. Incidents that already failed keep their old
+  error until you press **Re-run analysis** on them.
 - Database migrations run automatically when the API starts. To undo the sign-in migration (this
   deletes tenants, users and the audit log), run `alembic downgrade 0001_baseline` from `backend/`
   against the database.
