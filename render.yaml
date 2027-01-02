@@ -30,8 +30,8 @@ services:
       # Sign-in tokens are signed with this; Render generates a random value once.
       - key: CROSSSIGHT_SECRET_KEY
         generateValue: true
-      # Encrypts connector passwords stored in the database. Render generates it once; keep a
-      # copy somewhere safe: if it is lost, stored connector passwords must be entered again.
+      # Encrypts connector passwords and mapping exports in the database. Render generates it once; keep a
+      # copy somewhere safe: if it is lost, passwords must be entered again and stored exports are unreadable.
       - key: CROSSSIGHT_ENCRYPTION_KEY
         generateValue: true
       # First Super Administrator, created at start-up while none exists (see docs/deploy-render.md).
