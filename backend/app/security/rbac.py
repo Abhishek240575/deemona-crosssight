@@ -11,6 +11,7 @@ class Role(StrEnum):
     TENANT_ADMIN = "tenant_admin"
     ANALYST = "data_engineering_analyst"
     OPERATOR = "etl_operations_operator"
+    APPROVER = "change_approver"
     AUDITOR = "read_only_auditor"
 
 
@@ -19,6 +20,7 @@ ROLE_LABELS = {
     Role.TENANT_ADMIN: "Tenant Administrator",
     Role.ANALYST: "Data Engineering Analyst",
     Role.OPERATOR: "ETL Operations Operator",
+    Role.APPROVER: "Change Approver",
     Role.AUDITOR: "Read-only Auditor",
 }
 
@@ -64,6 +66,10 @@ PERMISSIONS: dict[Role, frozenset[Perm]] = {
             Perm.INCIDENTS_READ, Perm.INCIDENTS_CREATE, Perm.INCIDENTS_ANALYZE, Perm.INCIDENTS_RESOLVE,
             Perm.CONNECTORS_READ, Perm.CONNECTORS_USE, Perm.REMEDIATION_PROPOSE, Perm.ASSISTANT_USE,
         }
+    ),
+    # Decides on changes other people propose; cannot propose, create or configure anything.
+    Role.APPROVER: frozenset(
+        {Perm.INCIDENTS_READ, Perm.CONNECTORS_READ, Perm.REMEDIATION_APPROVE, Perm.AUDIT_READ, Perm.ASSISTANT_USE}
     ),
     Role.AUDITOR: frozenset(
         {Perm.INCIDENTS_READ, Perm.CONNECTORS_READ, Perm.USERS_READ, Perm.AUDIT_READ, Perm.USAGE_READ,

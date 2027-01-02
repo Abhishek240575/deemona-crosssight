@@ -53,5 +53,6 @@ export const ROLE_LABELS: Record<string, string> = {
   tenant_admin: "Tenant Administrator",
   data_engineering_analyst: "Data Engineering Analyst",
   etl_operations_operator: "ETL Operations Operator",
+  change_approver: "Change Approver",
   read_only_auditor: "Read-only Auditor",
 };

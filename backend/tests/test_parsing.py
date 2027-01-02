@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from app.parsing.base import Platform, Severity
 from app.parsing.parser import extract_external_codes, parse_log
 from app.parsing.triage import (
@@ -158,3 +160,36 @@ def test_idmc_agent_layout_skips_comments_and_reads_facts():
 def test_comment_lines_ignored_in_plain_text_fallback():
     parsed = parse_log("# ERROR this is only a comment\nJob failed: ORA-12541\n")
     assert len(parsed.events) == 1 and parsed.events[0].line_start == 2
+
+
+# --- what exactly failed ---------------------------------------------------------------------------
+
+TE_7002 = ("2026-12-20 02:15:01.512 <TASK_1-TRANSF_1_1_1> SEVERE: [TE_7002] Transformation stopped due to a fatal error in the "
+           "mapping. The expression [TO_DATE(REPLACE($$LastRun, '[', ''), 'YYYY-MM-DD')] contains the following errors [<<Expression Error>> "
+           "[TO_DATE]: invalid string for converting to Date] in transformation [exp_src] port [NewSourcePullUTCDate].")
+
+
+@pytest.mark.parametrize("line, expected", [
+    (TE_7002.replace("'['", "'x'"), {"failed_transformation": "exp_src", "failed_port": "NewSourcePullUTCDate",
+                                      "failed_expression": "TO_DATE(REPLACE($$LastRun, 'x', ''), 'YYYY-MM-DD')"}),
+    ("2026-12-20 02:15:01 <T-WRITER_1_*_1> SEVERE: [WRT_8004] Writer initialization failed [Error opening session bad file "
+     "[DBConnection_Target_output1.bad]]. Writer terminating.", {"reject_file": "DBConnection_Target_output1.bad"}),
+    ("2026-12-20 02:15:01 <T-MAPPING> SEVERE: [VAR_27085] Parameter file [/infa/params/sap_hr_parameters.prm] not found.",
+     {"parameter_file": "/infa/params/sap_hr_parameters.prm"}),
+    ("2026-12-20 02:15:01 <T-MAPPING> INFO: Using parameter file [/infa/a.prm] in transformation [exp_ok].", {}),
+])
+def test_failure_facts(line, expected):
+    facts = parse_log(line).facts
+    keys = {"failed_transformation", "failed_port", "failed_expression", "parameter_file", "reject_file"}
+    assert {k: v for k, v in facts.items() if k in keys} == expected
+
+
+def test_cut_off_expression_is_not_reported():
+    line = "2026-12-20 02:15:01 <T-X> SEVERE: [TE_7002] The expression [ROUND(A * 1.1, 2"
+    assert "failed_expression" not in parse_log(line).facts
+
+
+def test_error_wins_over_an_earlier_warning():
+    text = ("2026-12-20 02:15:00 <T-X> WARNING: [TE_7007] Evaluation error in transformation [exp_a], row [1].\n"
+            "2026-12-20 02:15:01 <T-X> SEVERE: [TE_7002] Fatal error in transformation [exp_b].\n")
+    assert parse_log(text).facts["failed_transformation"] == "exp_b"

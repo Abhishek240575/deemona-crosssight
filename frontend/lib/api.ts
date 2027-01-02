@@ -245,6 +245,7 @@ export type IncidentDetail = IncidentSummary & {
   facts: Record<string, string>;
   log_filename: string | null;
   log_format: string;
+  source_format: "text" | "csv" | "json" | "xml";
   total_lines: number;
   primary_evidence_id: string | null;
   primary_error_message: string | null;
@@ -258,6 +259,8 @@ export type IncidentDetail = IncidentSummary & {
   recurrence_count: number;
   reinvestigations_used: number;
   reinvestigations_limit: number;
+  also_created: { id: string; title: string }[];
+  skipped_files: string[];
 };
 
 export type Connector = {
@@ -385,6 +388,7 @@ export type AIUsage = {
   by_tenant: (UsageAgg & { tenant_id: string; tenant_name: string })[];
   by_purpose: (UsageAgg & { purpose: string })[];
   daily: (UsageAgg & { day: string })[];
+  manual_budget: { month_start: string; tokens_used: number; monthly_token_limit: number; remaining: number; exhausted: boolean };
   pricing: { checked: string; currency: string; unit: string; models: Record<string, { input: number; output: number }>; note: string };
 };
 
@@ -1001,6 +1005,7 @@ export const api = {
   reportTypes: () => request<ReportType[]>(`/api/reports`),
   reportPreview: (key: string, params: Record<string, string>) =>
     request<ReportDoc>(`/api/reports/${key}?${new URLSearchParams({ ...params, format: "json" })}`),
+  downloadOriginal: (id: string, format: string) => download(`/api/incidents/${id}/original`, `original.${format}`),
   downloadReport: (key: string, params: Record<string, string>, format: "pdf" | "csv") =>
     download(`/api/reports/${key}?${new URLSearchParams({ ...params, format })}`, `crosssight-${key}.${format}`),
   listAudit: (params: Record<string, string>) =>

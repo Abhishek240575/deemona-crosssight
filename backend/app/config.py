@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     # Each is a full Claude call; feedback is still recorded once the limit is reached.
     feedback_max_reinvestigations: int = 5
 
+    # Monthly Claude token budget per tenant for investigations people start (uploads, re-runs and
+    # re-investigations from feedback; input + output tokens). 0 = never. Automatic investigations
+    # and the assistant have their own budgets below.
+    manual_analysis_monthly_tokens: int = 2_000_000
+
     # Parsing / evidence limits
     max_upload_bytes: int = 50 * 1024 * 1024
     evidence_context_lines: int = 3

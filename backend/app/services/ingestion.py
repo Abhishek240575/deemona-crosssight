@@ -299,6 +299,8 @@ _thread: threading.Thread | None = None
 
 
 def _loop() -> None:
+    from . import jobs
+    from ..db import session_factory
     from .iics_poller import poll_due
 
     poll = max(get_settings().ingest_worker_poll_seconds, 1)
@@ -307,6 +309,13 @@ def _loop() -> None:
             poll_due()
         except Exception:
             log.exception("IICS polling error")
+        try:
+            with session_factory()() as db:
+                jobs.release_orphans(db)
+            while jobs.run_one() and not _stop.is_set():
+                pass
+        except Exception:
+            log.exception("Background job worker error")
         try:
             while run_due() and not _stop.is_set():
                 pass

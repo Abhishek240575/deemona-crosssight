@@ -20,7 +20,7 @@ const HELP: Record<Provider, { issuer: string; groups: string; note: string }> =
   oidc: { issuer: "The provider's issuer URL (https)", groups: "Group values as they appear in the ID token", note: "Any OpenID Connect provider that supports the authorization code flow with PKCE." },
 };
 
-const ROLES = ["tenant_admin", "data_engineering_analyst", "etl_operations_operator", "read_only_auditor"];
+const ROLES = ["tenant_admin", "data_engineering_analyst", "etl_operations_operator", "change_approver", "read_only_auditor"];
 
 export function SsoSettings() {
   const [cur, setCur] = useState<Settings | null>(null);

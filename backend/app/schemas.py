@@ -154,6 +154,11 @@ class SimilarOut(BaseModel):
     minutes_to_resolve: int | None = None
 
 
+class CreatedRef(BaseModel):
+    id: uuid.UUID
+    title: str
+
+
 class IncidentDetail(IncidentSummary):
     mapping: str | None
     run_id: str | None
@@ -161,6 +166,7 @@ class IncidentDetail(IncidentSummary):
     facts: dict[str, Any]
     log_filename: str | None
     log_format: str
+    source_format: str = "text"  # other than text: the log was converted from that format
     total_lines: int
     primary_evidence_id: str | None
     primary_error_message: str | None
@@ -174,6 +180,9 @@ class IncidentDetail(IncidentSummary):
     recurrence_count: int = 0
     reinvestigations_used: int = 0
     reinvestigations_limit: int = 0
+    # Only in the answer to an upload: the other incidents made from a ZIP file, and files not used.
+    also_created: list[CreatedRef] = []
+    skipped_files: list[str] = []
 
 
 class IncidentList(BaseModel):
@@ -320,7 +329,7 @@ class ImportResult(BaseModel):
 
 # --- Identity, tenants, audit -----------------------------------------------------------------
 
-RoleName = Literal["super_admin", "tenant_admin", "data_engineering_analyst", "etl_operations_operator", "read_only_auditor"]
+RoleName = Literal["super_admin", "tenant_admin", "data_engineering_analyst", "etl_operations_operator", "change_approver", "read_only_auditor"]
 
 
 class LoginIn(BaseModel):
@@ -454,7 +463,7 @@ class RegistrationApproveIn(BaseModel):
     tenant_id: uuid.UUID | None = None
     new_tenant: TenantIn | None = None
     # Super Administrator is never granted through a registration.
-    role: Literal["tenant_admin", "data_engineering_analyst", "etl_operations_operator", "read_only_auditor"]
+    role: Literal["tenant_admin", "data_engineering_analyst", "etl_operations_operator", "change_approver", "read_only_auditor"]
 
     @model_validator(mode="after")
     def _one_tenant(self):
