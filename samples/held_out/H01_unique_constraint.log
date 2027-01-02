@@ -1,0 +1,12 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6014 : Initializing session [s_m_LOAD_ORDERS] at [Tue Dec 15 01:10:00 2026].
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6686 : Folder: [DW_SALES]
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6685 : Workflow: [wf_ORDERS] Run Instance Name: [] Run Id: [5101]
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6101 : Mapping name: m_LOAD_ORDERS.
+2026-12-15 01:12:00 : ERROR : (4410 | WRITER_1_*_1) : (IS | IS_TEST) : node03 : WRT_8229 : Database errors occurred: 
+ORA-00001: unique constraint (DW.UK_ORDERS) violated
+
+Database driver error...
+Function Name : Execute Multiple
+2026-12-15 01:12:01 : INFO : (4410 | WRITER_1_*_1) : (IS | IS_TEST) : node03 : WRT_8036 : Target: ORDERS (Instance Name: [ORDERS]) Requested rows [500] Applied rows [499] Rejected rows [1] Affected rows [499]
+2026-12-15 01:20:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6020 : Session [s_m_LOAD_ORDERS] completed with failure.

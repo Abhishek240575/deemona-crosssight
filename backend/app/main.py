@@ -1,7 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api import (admin, assistant, audit_logs, auth, connectors, dashboard, incidents, ingest, insights, mapping_reports, mappings,
@@ -9,6 +9,7 @@ from .api import (admin, assistant, audit_logs, auth, connectors, dashboard, inc
                   registrations, repairs, remediation, reports, sla, sso, deployments, validation)
 from .config import get_settings
 from .db import init_db
+from .security import throttle
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -25,7 +26,7 @@ async def lifespan(app: FastAPI):
     ingestion.stop_worker()
 
 
-app = FastAPI(title="Deemona CrossSight", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Deemona CrossSight", version="0.1.0", lifespan=lifespan, dependencies=[Depends(throttle.limit)])
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in get_settings().cors_origins.split(",") if o.strip()],

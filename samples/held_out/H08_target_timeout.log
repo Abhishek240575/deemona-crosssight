@@ -1,0 +1,6 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-17 02:00:00.100 <TASK_5b11aa-MAPPING> INFO: [TM_6014] Initializing session [mt_Push_Cases] at [Tue Dec 15 02:00:00 2026].
+2026-12-17 02:00:00.110 <TASK_5b11aa-MAPPING> INFO: [TM_6101] Mapping name: m_Push_Cases.
+2026-12-17 02:00:01.000 <TASK_5b11aa-MAPPING> INFO: Runtime Environment: [RE_TEST_WEST]
+2026-12-17 02:05:00.000 <TASK_5b11aa-WRITER_1_*_1> SEVERE: [CMN_1022] Database driver error: query timed out after 300 seconds on connection [SNOW_DW].
+2026-12-17 02:09:00.000 <TASK_5b11aa-MAPPING> INFO: [TM_6020] Session [mt_Push_Cases] completed with failure.

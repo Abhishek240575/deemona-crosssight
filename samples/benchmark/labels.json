@@ -1,0 +1,431 @@
+{
+ "benchmark/CS-001_wrt_8004_reject_file.log": {
+  "platform": "iics",
+  "primary_line": 18,
+  "code": "WRT_8004",
+  "external_codes": [],
+  "category": "configuration_or_parameter",
+  "facts": {
+   "task": "mt_Load_Target_Output",
+   "run_id": "90011",
+   "runtime_environment": "RE_DEMO",
+   "rows_written": "0",
+   "rows_rejected": "0",
+   "reject_file": "DBConnection_Target_output1.bad",
+   "run_status": "failed"
+  }
+ },
+ "benchmark/CS-002_wrt_8004_reject_file.log": {
+  "platform": "iics",
+  "primary_line": 18,
+  "code": "WRT_8004",
+  "external_codes": [],
+  "category": "configuration_or_parameter",
+  "facts": {
+   "task": "mt_Load_Asf_Curr_History",
+   "run_id": "90012",
+   "runtime_environment": "RE_DEMO",
+   "rows_written": "0",
+   "rows_rejected": "0",
+   "reject_file": "asf_curr_history_stg1.bad",
+   "run_status": "failed"
+  }
+ },
+ "benchmark/CS-003_parameter_file_missing.log": {
+  "platform": "iics",
+  "primary_line": 4,
+  "code": "VAR_27085",
+  "external_codes": [],
+  "category": "configuration_or_parameter",
+  "facts": {
+   "session": "mt_SAP_HR_Employee",
+   "mapping": "m_SAP_HR_Employee",
+   "parameter_file": "sap_hr_parameters.prm",
+   "run_status": "failed"
+  }
+ },
+ "benchmark/CS-004_te_7002_date_conversion.log": {
+  "platform": "iics",
+  "primary_line": 4,
+  "code": "TE_7002",
+  "external_codes": [],
+  "category": "transformation_logic",
+  "facts": {
+   "session": "mt_Source_Pull_Window",
+   "mapping": "m_Source_Pull_Window",
+   "failed_transformation": "EXP_PULL_WINDOW",
+   "failed_expression": "TO_DATE($$NewSourcePullUTCDate, 'YYYY-MM-DD HH24:MI:SS')",
+   "run_status": "failed"
+  }
+ },
+ "held_out/H01_unique_constraint.log": {
+  "platform": "powercenter",
+  "primary_line": 6,
+  "code": "WRT_8229",
+  "external_codes": [
+   "ORA-00001"
+  ],
+  "category": "database_constraint",
+  "facts": {
+   "folder": "DW_SALES",
+   "workflow": "wf_ORDERS",
+   "run_id": "5101",
+   "session": "s_m_LOAD_ORDERS",
+   "mapping": "m_LOAD_ORDERS",
+   "run_status": "failed",
+   "rows_written": "499",
+   "rows_rejected": "1"
+  }
+ },
+ "held_out/H02_login_denied.log": {
+  "platform": "powercenter",
+  "primary_line": 7,
+  "code": "RR_4036",
+  "external_codes": [
+   "ORA-01017"
+  ],
+  "category": "authentication",
+  "facts": {
+   "folder": "DW_HR",
+   "workflow": "wf_STAFF",
+   "run_id": "5102",
+   "session": "s_m_STAFF",
+   "mapping": "m_STAFF",
+   "run_status": "failed",
+   "connection": "ORA_HR"
+  }
+ },
+ "held_out/H03_lookup_condition_cache.log": {
+  "platform": "powercenter",
+  "primary_line": 6,
+  "code": "TE_7017",
+  "external_codes": [],
+  "category": "lookup_or_cache",
+  "facts": {
+   "folder": "DW_SALES",
+   "workflow": "wf_PRICES",
+   "run_id": "5103",
+   "session": "s_m_PRICES",
+   "mapping": "m_PRICES",
+   "run_status": "failed",
+   "failed_transformation": "LKP_PRICE"
+  }
+ },
+ "held_out/H04_disk_full.log": {
+  "platform": "powercenter",
+  "primary_line": 6,
+  "code": "SORT_40406",
+  "external_codes": [],
+  "category": "resource_exhaustion",
+  "facts": {
+   "folder": "DW_LOG",
+   "workflow": "wf_TRACK",
+   "run_id": "5104",
+   "session": "s_m_TRACK",
+   "mapping": "m_TRACK",
+   "run_status": "failed",
+   "failed_transformation": "SRT_TRACK"
+  }
+ },
+ "held_out/H05_deadlock.log": {
+  "platform": "powercenter",
+  "primary_line": 6,
+  "code": "WRT_8229",
+  "external_codes": [
+   "ORA-00060"
+  ],
+  "category": "timeout",
+  "facts": {
+   "folder": "DW_FIN",
+   "workflow": "wf_LEDGER",
+   "run_id": "5105",
+   "session": "s_m_LEDGER",
+   "mapping": "m_LEDGER",
+   "run_status": "failed"
+  }
+ },
+ "held_out/H06_missing_table.log": {
+  "platform": "powercenter",
+  "primary_line": 6,
+  "code": "RR_4035",
+  "external_codes": [
+   "ORA-00942"
+  ],
+  "category": "schema_mismatch",
+  "facts": {
+   "folder": "DW_FIN",
+   "workflow": "wf_RATES",
+   "run_id": "5106",
+   "session": "s_m_RATES",
+   "mapping": "m_RATES",
+   "run_status": "failed"
+  }
+ },
+ "held_out/H07_sqlserver_null.log": {
+  "platform": "iics",
+  "primary_line": 4,
+  "code": "WRT_8229",
+  "external_codes": [
+   "SQLSTATE-23000"
+  ],
+  "category": "database_constraint",
+  "facts": {
+   "session": "mt_Load_Stores",
+   "mapping": "m_Load_Stores",
+   "run_status": "failed",
+   "rows_read": "75",
+   "rows_written": "0",
+   "rows_rejected": "75"
+  }
+ },
+ "held_out/H08_target_timeout.log": {
+  "platform": "iics",
+  "primary_line": 5,
+  "code": "CMN_1022",
+  "external_codes": [],
+  "category": "timeout",
+  "facts": {
+   "session": "mt_Push_Cases",
+   "mapping": "m_Push_Cases",
+   "run_status": "failed",
+   "runtime_environment": "RE_TEST_WEST",
+   "connection": "SNOW_DW"
+  }
+ },
+ "held_out/H09_file_permission.log": {
+  "platform": "iics",
+  "primary_line": 4,
+  "code": "WRT_8064",
+  "external_codes": [],
+  "category": "permission",
+  "facts": {
+   "session": "mt_Export_Files",
+   "mapping": "m_Export_Files",
+   "run_status": "failed"
+  }
+ },
+ "held_out/H10_numeric_conversion.log": {
+  "platform": "iics",
+  "primary_line": 4,
+  "code": "TE_7002",
+  "external_codes": [],
+  "category": "transformation_logic",
+  "facts": {
+   "session": "mt_Calc_Tax",
+   "mapping": "m_Calc_Tax",
+   "run_status": "failed",
+   "failed_transformation": "EXP_TAX",
+   "failed_expression": "TO_DECIMAL(TAX_TXT, 2)"
+  }
+ },
+ "held_out/H11_agent_down.log": {
+  "platform": "iics",
+  "primary_line": 3,
+  "code": null,
+  "external_codes": [],
+  "category": "agent_or_service_unavailable",
+  "facts": {
+   "task": "mt_Sync_Items",
+   "run_id": "77120",
+   "run_status": "failed",
+   "secure_agent": "sa-test-07"
+  }
+ },
+ "held_out/H12_unknown_host.log": {
+  "platform": "iics",
+  "primary_line": 3,
+  "code": null,
+  "external_codes": [
+   "java.net.UnknownHostException"
+  ],
+  "category": "network",
+  "facts": {
+   "task": "mt_Pull_Parts",
+   "run_id": "77121",
+   "run_status": "failed",
+   "rows_read": "0",
+   "rows_written": "0",
+   "rows_rejected": "0"
+  }
+ },
+ "iics/01_mapping_task_parameter_file_missing.log": {
+  "platform": "iics",
+  "primary_line": 8,
+  "code": "VAR_27085",
+  "external_codes": [],
+  "category": "configuration_or_parameter",
+  "facts": {
+   "session": "mt_Load_Orders_Daily",
+   "workflow": "wf_mt_Load_Orders_Daily",
+   "run_id": "401877",
+   "runtime_environment": "RE_PROD_EAST",
+   "secure_agent": "sa-prod-east-01",
+   "mapping": "m_Load_Orders_Daily",
+   "parameter_file": "/opt/infaagent/apps/Data_Integration_Server/data/userparameters/orders_daily.param",
+   "run_status": "failed"
+  }
+ },
+ "iics/02_taskflow_subtask_failed.log": {
+  "platform": "iics",
+  "primary_line": 7,
+  "code": "WRT_8229",
+  "external_codes": [
+   "SQLSTATE-42S02"
+  ],
+  "category": "schema_mismatch",
+  "facts": {
+   "task": "tf_Daily_Sales_Refresh",
+   "run_id": "99231045",
+   "runtime_environment": "RE_PROD_EAST",
+   "rows_written": "184220",
+   "rows_rejected": "0",
+   "run_status": "failed"
+  }
+ },
+ "iics/03_salesforce_authentication_failure.log": {
+  "platform": "iics",
+  "primary_line": 6,
+  "code": "SFDC_31102",
+  "external_codes": [],
+  "category": "authentication",
+  "facts": {
+   "session": "mt_SFDC_Accounts_To_DW",
+   "workflow": "wf_mt_SFDC_Accounts_To_DW",
+   "run_id": "402115",
+   "secure_agent": "sa-prod-east-02",
+   "run_status": "failed"
+  }
+ },
+ "iics/04_rest_api_unavailable.log": {
+  "platform": "iics",
+  "primary_line": 9,
+  "code": null,
+  "external_codes": [
+   "HTTP-503"
+  ],
+  "category": "agent_or_service_unavailable",
+  "facts": {
+   "task": "mt_Pull_FX_Rates",
+   "run_id": "402377",
+   "mapping": "m_Pull_FX_Rates",
+   "secure_agent": "sa-prod-east-01",
+   "rows_read": "0",
+   "rows_written": "0",
+   "rows_rejected": "0",
+   "run_status": "failed"
+  }
+ },
+ "iics/05_data_quality_rejected_rows.log": {
+  "platform": "iics",
+  "primary_line": 8,
+  "code": "WRT_8229",
+  "external_codes": [
+   "ORA-01722"
+  ],
+  "category": "source_data_quality",
+  "facts": {
+   "session": "mt_Load_Invoices",
+   "workflow": "wf_mt_Load_Invoices",
+   "run_id": "402560",
+   "mapping": "m_Load_Invoices",
+   "rows_read": "5120",
+   "rows_written": "4300",
+   "rows_rejected": "100",
+   "failed_transformation": "EXP_Clean_Invoice",
+   "run_status": "failed"
+  }
+ },
+ "iics/06_migrated_mapping_operand_not_number.log": {
+  "platform": "iics",
+  "primary_line": 6,
+  "code": "TE_7002",
+  "external_codes": [],
+  "category": "transformation_logic",
+  "facts": {
+   "session": "mt_LOAD_DIM_CUSTOMER",
+   "workflow": "wf_mt_LOAD_DIM_CUSTOMER",
+   "run_id": "512331",
+   "mapping": "m_LOAD_DIM_CUSTOMER",
+   "rows_read": "1200",
+   "rows_written": "0",
+   "rows_rejected": "0",
+   "failed_transformation": "EXP_CLEAN_CUSTOMER",
+   "failed_expression": "ROUND(CREDIT_LIMIT * 1.1, 2)",
+   "run_status": "failed"
+  }
+ },
+ "powercenter/01_session_db_connection_no_listener.log": {
+  "platform": "powercenter",
+  "primary_line": 8,
+  "code": "RR_4036",
+  "external_codes": [
+   "ORA-12541"
+  ],
+  "category": "database_connectivity",
+  "facts": {
+   "repository": "REP_DW_PROD",
+   "folder": "DW_FINANCE",
+   "workflow": "wf_NIGHTLY_GL",
+   "run_id": "77310",
+   "session": "s_m_LOAD_FACT_GL",
+   "mapping": "m_LOAD_FACT_GL",
+   "connection": "ORA_ERP_SRC",
+   "run_status": "failed"
+  }
+ },
+ "powercenter/02_session_source_file_missing.log": {
+  "platform": "powercenter",
+  "primary_line": 7,
+  "code": "FR_3000",
+  "external_codes": [],
+  "category": "file_not_found",
+  "facts": {
+   "folder": "DW_PROCUREMENT",
+   "workflow": "wf_VENDOR_FEED",
+   "run_id": "77344",
+   "session": "s_m_STG_VENDOR_FEED",
+   "mapping": "m_STG_VENDOR_FEED",
+   "run_status": "failed"
+  }
+ },
+ "powercenter/03_session_target_tablespace_full.log": {
+  "platform": "powercenter",
+  "primary_line": 9,
+  "code": "WRT_8229",
+  "external_codes": [
+   "ORA-01653"
+  ],
+  "category": "resource_exhaustion",
+  "facts": {
+   "folder": "DW_LOGISTICS",
+   "workflow": "wf_LOGISTICS_DAILY",
+   "run_id": "77390",
+   "session": "s_m_LOAD_FACT_SHIPMENT",
+   "mapping": "m_LOAD_FACT_SHIPMENT",
+   "connection": "ORA_DW_TGT",
+   "rows_written": "1240000",
+   "rows_rejected": "10000",
+   "run_status": "failed"
+  }
+ },
+ "powercenter/04_session_value_too_large_for_column.log": {
+  "platform": "powercenter",
+  "primary_line": 8,
+  "code": "WRT_8229",
+  "external_codes": [
+   "ORA-12899"
+  ],
+  "category": "schema_mismatch",
+  "facts": {
+   "folder": "DW_CUSTOMER",
+   "workflow": "wf_CUSTOMER_DAILY",
+   "run_id": "88412",
+   "session": "s_m_LOAD_DIM_CUSTOMER",
+   "mapping": "m_LOAD_DIM_CUSTOMER",
+   "connection": "ORA_DW_TGT",
+   "rows_written": "17998",
+   "rows_rejected": "2",
+   "run_status": "failed"
+  }
+ }
+}

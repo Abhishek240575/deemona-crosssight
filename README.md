@@ -6,9 +6,20 @@ Claude for a structured root-cause analysis in which every claim cites the log l
 rests on.
 
 It is multi-tenant, with role-based access, single sign-on, an audit log, automatic ingestion, SLA
-tracking, remediation with human approval, reports and an AI assistant. The next upgrade (mapping repair) is
-planned in [docs/master-spec-plan.md](docs/master-spec-plan.md). Email ingestion and platforms other than
-Informatica are not built.
+tracking, remediation with human approval, reports and an AI assistant. It also repairs PowerCenter mappings, from a
+proposal through validation and approval to a confirmed deployment. Repair of IDMC mappings, email ingestion and platforms
+other than Informatica are not built, and only synthetic logs and mappings have been tried.
+
+| Document | For |
+|---|---|
+| [Readiness assessment](docs/pilot-readiness.md) | What has to happen before a trial and before production |
+| [Known limitations](docs/known-limitations.md) | What isn't proven, isn't built, or works differently than expected |
+| [Benchmark results](docs/benchmark-results.md) | Scores against the specification's targets, on synthetic data |
+| [Administrator guide](docs/administrator-guide.md) | Installing, backups, updates, going back |
+| [Security](docs/security.md) | Controls, how they are tested, findings |
+| [Architecture](docs/architecture.md), [developer guide](docs/developer-guide.md), [API](docs/api.md) | Developers |
+| [QA test cases](docs/qa-test-cases.md) | Manual tests, including those that need PowerCenter |
+| [Plan](docs/master-spec-plan.md) | The nine phases of the mapping repair upgrade |
 
 ## What it does
 
@@ -394,4 +405,7 @@ API starts (`alembic upgrade head` / `alembic downgrade -1` from `backend/` also
 - Logs can contain hostnames, user names and data values; they are stored in PostgreSQL and the
   selected evidence is sent to the Claude API after credentials are removed.
 - Log text is treated as untrusted input in the prompt: Claude is told not to follow instructions
-  found inside it, and its output is validated against the parsed evidence.
+  found inside it, it can't close the block it stands in, and the answer is validated against the parsed evidence.
+- A repair that changes something no fault needs is refused. If an engineer or a log described the problem, it is marked for the reviewer.
+- Requests are limited per person or address (`CROSSSIGHT_API_RATE_PER_MINUTE`, default 300).
+- Controls, tests and open points: [docs/security.md](docs/security.md).

@@ -1,0 +1,5 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-17 02:00:00.100 <TASK_5b11aa-MAPPING> INFO: [TM_6014] Initializing session [mt_Export_Files] at [Tue Dec 15 02:00:00 2026].
+2026-12-17 02:00:00.110 <TASK_5b11aa-MAPPING> INFO: [TM_6101] Mapping name: m_Export_Files.
+2026-12-17 02:01:00.000 <TASK_5b11aa-WRITER_1_*_1> SEVERE: [WRT_8064] Error opening target file [/data/out/customers.csv]. Permission denied.
+2026-12-17 02:09:00.000 <TASK_5b11aa-MAPPING> INFO: [TM_6020] Session [mt_Export_Files] completed with failure.

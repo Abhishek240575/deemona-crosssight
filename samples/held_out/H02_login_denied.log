@@ -1,0 +1,12 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6014 : Initializing session [s_m_STAFF] at [Tue Dec 15 01:10:00 2026].
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6686 : Folder: [DW_HR]
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6685 : Workflow: [wf_STAFF] Run Instance Name: [] Run Id: [5102]
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6101 : Mapping name: m_STAFF.
+2026-12-15 01:10:02 : INFO : (4410 | DIRECTOR) : (IS | IS_TEST) : node03 : TM_6226 : Database connection [ORA_HR] user [HR_READ]
+2026-12-15 01:10:03 : ERROR : (4410 | READER_1_1_1) : (IS | IS_TEST) : node03 : RR_4036 : Error connecting to database [
+ORA-01017: invalid username/password; logon denied
+
+Database driver error...
+Function Name : Logon].
+2026-12-15 01:20:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6020 : Session [s_m_STAFF] completed with failure.
