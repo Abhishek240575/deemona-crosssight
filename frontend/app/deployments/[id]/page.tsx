@@ -90,7 +90,7 @@ export default function DeploymentPage() {
         <p><b>Changed:</b> {d.impact.changed.join(", ")}</p>
         <p><b>Target fields it reaches ({d.impact.target_fields.length}):</b> {d.impact.target_fields.join(", ") || "none found"}</p>
         {(["workflow", "session", "connection", "parameter_file"] as const).map((k) => d.impact[k].length > 0 && <p key={k}><b>{{ workflow: "Workflows", session: "Sessions", connection: "Connections", parameter_file: "Parameter files" }[k]}:</b> {d.impact[k].join(", ")}</p>)}
-        <p className="muted">{d.impact.note}</p>
+        <p className="muted">{d.impact.note} {d.proposed_version_id && <Link href={`/mappings/${d.mapping_id}/versions/${d.proposed_version_id}/insights`}>Full impact reports</Link>}</p>
       </div>
 
       <div className="panel">

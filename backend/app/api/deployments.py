@@ -118,6 +118,7 @@ class DeploymentOut(DeploymentRow):
     impact: dict[str, Any]
     original_version_no: int
     proposed_version_no: int | None
+    proposed_version_id: uuid.UUID | None
     incident_id: uuid.UUID | None
     incident_title: str | None
     repair_reason: str
@@ -159,7 +160,7 @@ def _out(db: Session, j: DeploymentJob, ctx: AuthContext) -> DeploymentOut:
     return DeploymentOut(
         **_row(db, j, db.get(MappingAsset, j.asset_id)), comment=j.comment, risks=j.risks, impact=j.impact,
         original_version_no=db.get(MappingVersion, r.version_id).version_no,
-        proposed_version_no=db.get(MappingVersion, r.proposed_version_id).version_no if r.proposed_version_id else None,
+        proposed_version_no=db.get(MappingVersion, r.proposed_version_id).version_no if r.proposed_version_id else None, proposed_version_id=r.proposed_version_id,
         incident_id=incident.id if incident else None, incident_title=incident.title if incident else None, repair_reason=r.reason,
         validation_state=checked["state"], validation_summary=checked["summary"], validation_levels={x["level"]: x["status"] for x in checked["levels"]},
         approvals=[ApprovalOut(**{k: getattr(a, k) for k in ApprovalOut.model_fields}) for a in given], cannot_approve=deployments.not_allowed(j, given, ctx.user.id),

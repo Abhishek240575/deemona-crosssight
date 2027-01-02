@@ -126,7 +126,7 @@ function Version() {
       {d && (
         <>
           <h1>{d.name}, version {d.version.version_no}</h1>
-          <p className="muted">PowerCenter · folder {d.folder || "not named"} · {d.transformations.length} transformations, {d.links.length} links</p>
+          <p className="muted">PowerCenter · folder {d.folder || "not named"} · {d.transformations.length} transformations, {d.links.length} links{d.status === "ready" && <> · <Link href={`/mappings/${id}/versions/${version}/insights`}>Performance and impact</Link></>}</p>
           {d.version.origin === "proposed" && (
             <div className="banner warn">This version was proposed by <Link href={`/repairs/${d.version.details.repair_id}`}>a repair of version {d.version.details.based_on}</Link>. It is not approved and has not been run.</div>
           )}

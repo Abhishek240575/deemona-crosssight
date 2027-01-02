@@ -138,6 +138,21 @@ states, the approvals and the second person, and keep approvals and the history 
 from the repair, because it is needed for tests: CrossSight can't stop someone from importing it into production by hand. Use PowerCenter's
 own folder permissions for that. A tenant with one user can't deploy to production.
 
+## Performance and impact
+
+Every stored mapping version has a page with performance findings and six dependency reports (`app/mapping/performance.py`,
+`app/services/mapping_impact.py`, `app/api/mapping_reports.py`). Nothing is stored and no Claude call is made.
+
+- **Performance** uses fixed rules, for example an uncached lookup, a late filter, a sort that nothing uses or verbose tracing. Each finding
+  gives the current design, a suggestion, the reasoning, side effects and how to check it, and says whether it rests on an Informatica
+  page or on general knowledge. No gain is claimed, because none was measured.
+- **Thread figures** (run time, idle time, busy percentage) come from the newest stored incident log of the mapping, or from a session log
+  you upload. They show which stage was busiest.
+- **Impact** covers what the mapping depends on, what depends on it, connections, parameters, shared transformations, and the sessions and
+  workflows a deployment touches. It also finds other stored mappings that use the same tables and objects, by name.
+- Each report lists what it can't see, such as row counts, indexes, data skew, table schemas and anything not stored here.
+- API: `GET` and `POST /api/v1/mappings/versions/{id}/performance`, `GET /api/v1/mappings/versions/{id}/impact?transformation=`.
+
 ## Running investigations safely
 
 Investigations that people start are stored as jobs (`background_jobs`) before they run. If the server restarts half-way,
