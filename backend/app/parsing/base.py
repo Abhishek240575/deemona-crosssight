@@ -62,6 +62,9 @@ class LogEvent:
     thread: str | None = None
     external_codes: list[str] = field(default_factory=list)  # e.g. ORA-00001, SQLSTATE 23505
     evidence_id: str = ""  # assigned after parsing: E1, E2, ...
+    # "log": written by Informatica. "transcribed": a log value someone typed in or read off a
+    # screenshot. "note": the author's own comment or theory in such a file; never evidence.
+    kind: str = "log"
 
     @property
     def is_problem(self) -> bool:

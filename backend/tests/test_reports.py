@@ -101,7 +101,8 @@ def test_time_zone_moves_day_boundaries(client, data):
 def test_investigation_report(client, data):
     r = report(client, "investigation", incident_id=data["a"]["id"]).json()
     assert r["subtitle"] == data["a"]["title"]
-    assert figures(r, "Root cause")["Evidence status"] == "confirmed"
+    assert figures(r, "Root cause")["Evidence status"] == "stated by log"
+    assert figures(r, "Root cause")["Verification"] == "not verified"  # the log states it; nobody has checked it
     assert any(row[0] == "E11" for row in table(r, "Evidence timeline")["rows"])
     assert "Deduplicated" in next(s for s in r["sections"] if s["heading"] == "Resolution")["paragraphs"][0]
     assert report(client, "investigation").status_code == 422

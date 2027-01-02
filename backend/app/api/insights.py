@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..security.deps import AuthContext, require
 from ..security.rbac import Perm
-from ..services import patterns
+from ..services import patterns, rca
 
 router = APIRouter(prefix="/api", tags=["insights"])
 
@@ -173,6 +173,20 @@ def pipeline_detail(
         **p,
     )
     return {"name": name, "platform": platform, "incidents": incidents, "failures": failures, "categories": categories}
+
+
+# --- Knowledge base --------------------------------------------------------------------------------
+
+@router.get("/knowledge-base")
+def knowledge_base(
+    q: str | None = Query(None, max_length=200),
+    outcome: str | None = Query(None, pattern="^(worked|partly_worked|did_not_work|not_verified)$"),
+    limit: int = Query(100, ge=1, le=500),
+    ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
+    db: Session = Depends(get_db),
+):
+    """How this tenant's incidents were really resolved, next to what CrossSight had suggested."""
+    return rca.knowledge_base(db, ctx.tenant_id, q, outcome, limit)
 
 
 # --- Incident Intelligence --------------------------------------------------------------------------

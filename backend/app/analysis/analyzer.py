@@ -14,7 +14,9 @@ from ..config import Settings, get_settings
 from ..parsing.base import LogEvent
 from .client import KEY_REJECTED, MissingCredentials, claude_client
 from .prompt import SYSTEM_PROMPT
+from .guards import enforce_evidence_rules
 from .schema import RootCauseAnalysis
+from .signatures import Signature
 
 log = logging.getLogger(__name__)
 
@@ -121,15 +123,22 @@ def _request(settings: Settings, system: str, messages: list[dict[str, Any]]) ->
 
 
 def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedback: bool = False,
-                      finding_ids: set[str] | None = None, migration_ids: set[str] | None = None) -> list[str]:
+                      finding_ids: set[str] | None = None, migration_ids: set[str] | None = None,
+                      events: Sequence[LogEvent] = (), signatures: Sequence[Signature] = (),
+                      preliminary_category: str = "unknown", has_findings: bool = False) -> list[str]:
     """Remove citations of evidence ids that were not in the input, and keep the evidence
-    labels honest: a claim marked as shown by the log must cite the log. Reports each fix."""
+    labels honest: a claim marked as shown by the log must cite the log. With `events`, what the
+    analysis says is also checked against what those records contain (app/analysis/guards.py).
+    Reports each fix."""
     warnings: list[str] = []
+    notes = {e.evidence_id for e in events if e.kind == "note"}
 
     def clean(ids: list[str], where: str) -> list[str]:
         kept = []
         for i in ids:
-            if i in known_ids:
+            if i in notes:
+                warnings.append(f"Removed {i} cited in {where}: it is a comment written into the file, not output of the run.")
+            elif i in known_ids:
                 if i not in kept:
                     kept.append(i)
             else:
@@ -140,6 +149,14 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedba
     if not result.primary_error.evidence_ids:
         warnings.append("The primary error cites no valid log record.")
 
+    for n, o in enumerate(result.observations):
+        o.evidence_ids = clean(o.evidence_ids, f"observation {n + 1}")
+        if not o.evidence_ids:
+            warnings.append(f"Dropped observation {n + 1}: it cites no log record, so the log does not prove it.")
+    result.observations = [o for o in result.observations if o.evidence_ids]
+    if result.mapping_repair:
+        result.mapping_repair.evidence_ids = clean(result.mapping_repair.evidence_ids, "the mapping repair decision")
+
     for n, c in enumerate(result.consequences):
         c.evidence_ids = clean(c.evidence_ids, f"consequence {n + 1}")
     result.consequences = [c for c in result.consequences if c.evidence_ids]
@@ -148,7 +165,7 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedba
     rc.evidence_ids = clean(rc.evidence_ids, "the root cause")
     for n, step in enumerate(rc.reasoning):
         step.evidence_ids = clean(step.evidence_ids, f"reasoning step {n + 1}")
-        if step.basis == "engineer_feedback" and not has_feedback:
+        if step.basis == "engineer_feedback" and not (has_feedback or has_findings):
             step.basis = "general_knowledge"
             warnings.append(f"Reasoning step {n + 1} cited engineer feedback, but none was supplied; relabelled as general knowledge.")
         if step.basis == "log" and not step.evidence_ids:
@@ -199,6 +216,9 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedba
             mc.basis = "general_knowledge"
             warnings.append(f"Migration change {n + 1} cites no migration finding; relabelled as general knowledge.")
 
+    if events:
+        enforce_evidence_rules(result, events, signatures, preliminary_category, warnings)
+
     if not has_feedback and result.feedback_review:
         result.feedback_review = ""
     if has_feedback and not result.feedback_review.strip():
@@ -212,9 +232,12 @@ def validate_evidence(result: RootCauseAnalysis, known_ids: set[str], has_feedba
 
 def analyze(user_message: str, evidence: Sequence[LogEvent], call: ModelCall | None = None,
             has_feedback: bool = False, finding_ids: set[str] | None = None,
-            migration_ids: set[str] | None = None) -> AnalysisOutcome:
+            migration_ids: set[str] | None = None, signatures: Sequence[Signature] = (),
+            preliminary_category: str = "unknown", has_findings: bool = False) -> AnalysisOutcome:
     call = call or _claude_call
     result, model, tin, tout = call(SYSTEM_PROMPT, user_message)
     warnings = validate_evidence(result, {e.evidence_id for e in evidence}, has_feedback=has_feedback,
-                                 finding_ids=finding_ids, migration_ids=migration_ids)
+                                 finding_ids=finding_ids, migration_ids=migration_ids, events=evidence,
+                                 signatures=signatures, preliminary_category=preliminary_category,
+                                 has_findings=has_findings)
     return AnalysisOutcome(result=result, model=model, input_tokens=tin, output_tokens=tout, warnings=warnings)

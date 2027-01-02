@@ -19,6 +19,7 @@ class EventOut(BaseModel):
     thread: str | None
     message: str
     external_codes: list[str]
+    kind: str = "log"  # log | transcribed | note
 
 
 FeedbackVerdict = Literal["worked", "partly_right", "wrong", "not_helpful"]
@@ -146,6 +147,11 @@ class SimilarOut(BaseModel):
     created_at: str
     similarity: float
     exact_match: bool
+    confirmed_root_cause: str | None = None
+    cause_verified: bool = False
+    applied_solution: str | None = None
+    outcome: str | None = None
+    minutes_to_resolve: int | None = None
 
 
 class IncidentDetail(IncidentSummary):
@@ -186,6 +192,38 @@ class PasteIn(BaseModel):
 
 class ResolveIn(BaseModel):
     notes: str = Field(min_length=1, max_length=20000)
+
+
+class ValidationIn(BaseModel):
+    check_key: str = Field(min_length=1, max_length=40)
+    outcome: Literal["confirmed", "refuted", "inconclusive"]
+    finding: str = Field("", max_length=4000)
+
+    @model_validator(mode="after")
+    def _finding_for_a_refutation(self):
+        if self.outcome == "refuted" and not self.finding.strip():
+            raise ValueError("Say what you found, so the next investigation doesn't repeat the same cause.")
+        return self
+
+
+class ResolutionIn(BaseModel):
+    confirmed_root_cause: str = Field(min_length=1, max_length=8000)
+    # True only when the cause was checked. Otherwise it is recorded as what the engineer believes.
+    cause_verified: bool = False
+    cause_match: Literal["correct", "partly_correct", "incorrect"] | None = None
+    applied_solution: str = Field(min_length=1, max_length=8000)
+    solution_match: Literal["as_recommended", "modified", "different"] | None = None
+    outcome: Literal["worked", "partly_worked", "did_not_work", "not_verified"]
+    outcome_evidence: str = Field("", max_length=4000)
+    minutes_to_resolve: int | None = Field(None, ge=0, le=525_600)
+
+    @model_validator(mode="after")
+    def _say_how_it_is_known(self):
+        if not self.confirmed_root_cause.strip() or not self.applied_solution.strip():
+            raise ValueError("Give the actual root cause and the solution that was applied.")
+        if self.outcome in ("worked", "did_not_work") and not self.outcome_evidence.strip():
+            raise ValueError("Say how you know, for example the rerun's id and row counts. Choose 'not verified' if nobody has checked yet.")
+        return self
 
 
 class LogLines(BaseModel):

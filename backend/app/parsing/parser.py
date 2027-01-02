@@ -13,6 +13,7 @@ Layouts handled:
                  ERROR<TAB>3/15/2024 2:15:01 AM<TAB>node01<TAB>WRITER_1_*_1<TAB>WRT_8229<TAB>Database errors...
   iics_session   IICS / IDMC Data Integration session log
                  2024-03-15 02:15:01.512 <TASK_7f3a-WRITER_1_*_1> SEVERE: [WRT_8229] Database errors...
+  key_value      KEY=VALUE transcription of a run (for example typed from a monitor screenshot), see transcription.py
   generic_ts_level  timestamp, level, optional [component] (IDMC agent / connector logs, exports)
                  2026-12-09 01:14:33.043 ERROR [OracleConnector] ORA-12170: TNS:Connect timeout occurred
 
@@ -27,6 +28,7 @@ import re
 from dataclasses import dataclass
 
 from .base import LogEvent, ParsedLog, Platform, Severity, normalize_severity
+from .transcription import looks_like_transcription, parse_transcription
 
 _SEV = r"(?P<sev>TRACE|DEBUG|INFO|WARNING|WARN|ERROR|FATAL|SEVERE|FINE|FINER|FINEST|CONFIG)"
 _CODE = r"[A-Z][A-Z0-9]{1,15}_\d{1,6}"
@@ -130,8 +132,8 @@ _FACT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("connection", re.compile(r"\bConnection(?: name)?\s*[:=]?\s*\[([^\]]+)\]")),
     ("task", re.compile(r"(?:Mapping task|Taskflow|Task) name:?\s*\[([^\]]+)\]")),
     ("task", re.compile(r"\b(?:Mapping task|Taskflow)\s+\[?([A-Za-z][\w.$-]*)\]?\s+(?:started|starting|initiali[sz])", re.IGNORECASE)),
-    ("secure_agent", re.compile(r"Secure Agent:?\s*\[?([\w.-]+)\]?")),
-    ("runtime_environment", re.compile(r"Runtime Environment\s*[:=]?\s*\[?([\w.-]+)\]?", re.IGNORECASE)),
+    ("secure_agent", re.compile(r"Secure Agent(?: name)?\s*(?:[:=]\s*\[?|\[)([\w.-]+)\]?")),
+    ("runtime_environment", re.compile(r"Runtime Environment\s*(?:[:=]\s*\[?|\[)([\w.-]+)\]?", re.IGNORECASE)),
 ]
 
 # Row counts. Informatica words these differently per product and version, so match the
@@ -212,6 +214,11 @@ def parse_log(text: str, platform: Platform | None = None) -> ParsedLog:
         else:
             unparsed += 1
 
+    transcribed_facts: dict[str, str] = {}
+    layout = None
+    if not events and looks_like_transcription(lines):
+        events, transcribed_facts = parse_transcription(lines)
+        layout, unparsed = "key_value", 0
     if not events:
         # No known layout. Fall back to one event per non-empty line so plain-text error
         # snippets (an IICS activity-log errorMsg, a pasted email excerpt) still get evidence.
@@ -228,8 +235,9 @@ def parse_log(text: str, platform: Platform | None = None) -> ParsedLog:
         event.external_codes = extract_external_codes(event.message)
 
     detected = platform or detect_platform(text, layout_counts)
-    layout = max(layout_counts, key=layout_counts.get) if layout_counts else "plain_text"
-    facts = extract_facts(events)
+    layout = layout or (max(layout_counts, key=layout_counts.get) if layout_counts else "plain_text")
+    # Notes are someone's comments, not output of the run, so no fact is read from them.
+    facts = {**extract_facts([e for e in events if e.kind != "note"]), **transcribed_facts}
     return ParsedLog(
         platform=detected,
         format=layout,

@@ -19,7 +19,7 @@ function Tile({ k, v, s }: { k: string; v: React.ReactNode; s?: React.ReactNode 
 }
 
 const EVIDENCE_LABEL: Record<string, string> = {
-  confirmed: "Confirmed by the log",
+  confirmed: "Stated by the log",
   probable: "Probable",
   possible: "Possible",
   insufficient_evidence: "Insufficient evidence",

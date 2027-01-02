@@ -70,7 +70,7 @@ def test_evidence_first_message_after_analysis(client, world, fixture_text):
     assert lines[0].startswith("*[CrossSight] ") and "failed" in lines[0]
     assert "Pipeline: wf_DAILY_CUSTOMER_LOAD" in msg and "PROD" in msg
     assert "Log line 11: " in msg and "ORA-00001" in msg  # the quoted log line comes before the interpretation
-    assert msg.index("Log line 11") < msg.index("Root cause (confirmed by the log)")
+    assert msg.index("Log line 11") < msg.index("Root cause (stated by the log)")
     assert "First step: Deduplicate in the mapping (risk medium, needs approval)" in msg
     assert f"https://app.example.com/incidents/{r['incident_id']}" in msg
     assert job(client)["notified_at"] and job(client)["notify_error"] is None

@@ -1,0 +1,6 @@
+# SYNTHETIC SAMPLE for trying CrossSight (benchmark CS-003). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-28 04:10:01.100 <TASK_9c01-MAPPING> INFO: [TM_6014] Initializing session [mt_SAP_HR_Employee] at [Mon Dec 28 04:10:01 2026].
+2026-12-28 04:10:01.100 <TASK_9c01-MAPPING> INFO: [TM_6101] Mapping name: m_SAP_HR_Employee.
+2026-12-28 04:10:02.100 <TASK_9c01-MAPPING> SEVERE: [VAR_27085] Parameter file [sap_hr_parameters.prm] not found: No such file or directory.
+2026-12-28 04:10:02.100 <TASK_9c01-MAPPING> SEVERE: [TM_6292] Session initialization failed: unable to resolve mapping parameter $$HR_EXTRACT_DATE.
+2026-12-28 04:10:03.100 <TASK_9c01-MAPPING> INFO: [TM_6020] Session [mt_SAP_HR_Employee] completed with failure.

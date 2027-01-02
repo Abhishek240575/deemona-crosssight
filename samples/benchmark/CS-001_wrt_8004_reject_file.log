@@ -1,0 +1,23 @@
+# SYNTHETIC SAMPLE for trying CrossSight (benchmark CS-001). Not real Informatica output; names, hosts and IDs are made up.
+DOCUMENT_TYPE=IDMC_TASK_RUN
+PLATFORM=Informatica IDMC
+EXTRACTION_STATUS=SCREENSHOT_TRANSCRIPTION
+
+TASK_NAME=mt_Load_Target_Output
+TASK_TYPE=Mapping Task
+INSTANCE_ID=90011
+RUNTIME_ENVIRONMENT=RE_DEMO
+SECURE_AGENT=NOT_VISIBLE
+EXECUTION_STATUS=Failed
+START_TIME=2026-12-28 05:01:08 AM
+END_TIME=2026-12-28 05:01:21 AM
+STARTED_BY=demo.user@example.com through UI
+SUCCESS_ROWS=0
+ERROR_ROWS=0
+ERROR_CODE=WRT_8004
+ERROR_MESSAGE=WRT_8004 Writer initialization failed [Error opening reject file [DBConnection_Target_output1.bad] Error 2]. Writer terminating.
+
+POSSIBLE_CAUSES:
+The reject file directory does not exist on the Secure Agent host.
+The account running the Secure Agent lacks write permission on the directory.
+RECOMMENDED_ACTION=Check the directory and its permissions.

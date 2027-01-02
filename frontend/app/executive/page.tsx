@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DailyBars, HBars } from "@/components/Charts";
 import { fmtMinutes, int, usd } from "@/components/Period";
-import { api, Change, Executive, ExecView, label } from "@/lib/api";
+import { api, evidenceLabel, Change, Executive, ExecView, label } from "@/lib/api";
 
 const VIEWS: { key: ExecView; label: string; blurb: string }[] = [
   { key: "cio", label: "CIO", blurb: "Is the data estate getting more reliable, which business owners felt the failures, and what CrossSight costs." },
@@ -163,7 +163,7 @@ function PlatformView({ d }: { d: Executive }) {
         </div>
         <div className="panel">
           <h2>Root cause quality and recorded fixes</h2>
-          <HBars items={d.root_cause_quality!.map((q) => ({ key: label(q.evidence_status), count: q.incidents }))} empty="No failures in this period." />
+          <HBars items={d.root_cause_quality!.map((q) => ({ key: evidenceLabel(q.evidence_status), count: q.incidents }))} empty="No failures in this period." />
           <p className="note">Evidence status of each failure's latest investigation.</p>
           <p>{fc.repeating_failures === 0 ? "No failure repeated in this period." : `${fc.with_recorded_fix} of ${fc.repeating_failures} repeating failures have a recorded fix.`}</p>
         </div>

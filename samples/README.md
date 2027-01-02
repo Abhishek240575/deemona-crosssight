@@ -28,6 +28,12 @@ Upload any file on **Investigate a log** (platform: *Detect automatically*).
 | [powercenter/03_session_target_tablespace_full.log](powercenter/03_session_target_tablespace_full.log) | Target insert fails 28 minutes in: `ORA-01653` tablespace full; targets rolled back. | Primary error `WRT_8229` with `ORA-01653` (line 9), category resource exhaustion; consequences: writer failed, rollback, session failed. |
 | [powercenter/04_session_value_too_large_for_column.log](powercenter/04_session_value_too_large_for_column.log) | `ORA-12899`: a 64-character customer name into `DIM_CUSTOMER.CUSTOMER_NAME`, which holds 40. | Primary error `WRT_8229` with `ORA-12899` (line 8), category schema mismatch; mapping design finding D1 (length too small, widen to at least 64). |
 
+## Benchmark incidents
+
+`benchmark/` holds CS-001 to CS-004: two reject-file failures (`WRT_8004`) written as screenshot transcriptions, a missing
+parameter file, and a failed date conversion (`TE_7002`). What CrossSight should and should not conclude from each is in
+`backend/tests/test_rca_benchmark.py`.
+
 ## Mapping export
 
 [mappings/m_LOAD_DIM_CUSTOMER.xml](mappings/m_LOAD_DIM_CUSTOMER.xml) is a hand-written file in the shape of a PowerCenter

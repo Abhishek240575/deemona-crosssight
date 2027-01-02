@@ -37,6 +37,12 @@ for now.
    error-code trends, and open incidents whose log does not prove the cause. CrossSight only sees
    failed runs, so pipeline success rates are not shown.
 
+## Evidence, inference and validation
+
+Every incident keeps apart what the log says, what CrossSight believes, and what someone still has to check. A cause is
+called confirmed, and a fix verified, only when an engineer recorded that. Recorded resolutions build a knowledge base.
+See [docs/evidence-based-rca.md](docs/evidence-based-rca.md).
+
 ## Feedback and re-investigation
 
 Every analysis is numbered (attempt 1, 2, ...) and kept in the incident's history. Under the proposed fix,

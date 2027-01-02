@@ -1,0 +1,6 @@
+# SYNTHETIC SAMPLE for trying CrossSight (benchmark CS-004). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-28 04:20:01.100 <TASK_9d01-MAPPING> INFO: [TM_6014] Initializing session [mt_Source_Pull_Window] at [Mon Dec 28 04:20:01 2026].
+2026-12-28 04:20:01.100 <TASK_9d01-MAPPING> INFO: [TM_6101] Mapping name: m_Source_Pull_Window.
+2026-12-28 04:20:04.100 <TASK_9d01-TRANSF_1_1_1> ERROR: [TE_7002] Transformation stopped due to a fatal error in the mapping. The expression [TO_DATE($$NewSourcePullUTCDate, 'YYYY-MM-DD HH24:MI:SS')] contains the following errors [<<Expression Fatal Error>> [TO_DATE]: invalid string for converting to Date] in transformation [EXP_PULL_WINDOW].
+2026-12-28 04:20:04.100 <TASK_9d01-MAPPING> SEVERE: [TM_6085] A fatal error occurred at transformation [EXP_PULL_WINDOW], and the session is terminating.
+2026-12-28 04:20:05.100 <TASK_9d01-MAPPING> INFO: [TM_6020] Session [mt_Source_Pull_Window] completed with failure.

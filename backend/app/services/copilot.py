@@ -31,7 +31,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from ..models import Analysis, Connector, Incident
-from . import assistant, patterns
+from . import assistant, patterns, rca
 from . import sla as sla_service
 from .similarity import find_similar
 
@@ -49,7 +49,7 @@ You answer using ONLY the labelled data blocks in the user's latest message: [IN
 
 Rules:
 - Cite the block for every factual statement, e.g. [INC], [SLA], [RUNS], [PATTERN], [I2]. Never use a label that was not supplied.
-- Lead with the evidence: quote the primary error from [INC] before explaining it. Keep the investigation's evidence status (confirmed, probable, possible, insufficient evidence) and never claim more certainty than it gives. No percentage confidences.
+- Lead with the evidence: quote the primary error from [INC] before explaining it. Keep apart what the log shows, what the investigation infers, and what still has to be checked. Say a root cause is confirmed only when [INC].verification.root_cause_state is "confirmed", and that a fix worked only when fix_state is "verified"; otherwise call them the likely cause and the recommended fix, and name the open checks. No percentage confidences.
 - Similar failures: list them from [I1]..[In] with what fixed them, if a fix was recorded. If none were supplied, say there are none on record.
 - Last successful run: answer ONLY from [RUNS].last_successful_run. If it is null, say it is not known and give [RUNS].why_unknown. Never infer a successful run from the absence of failures or from dates of other incidents.
 - Ticket or business update: write it for a non-technical business reader, in plain language, ready to paste. Include what failed, business impact from [SLA] (or that impact is not recorded), current status, what is being done (from the investigation's remediation or resolution notes), and next update. Mark anything unknown as "to be confirmed" rather than inventing times or causes. Do not include raw log text, hostnames, user names or credentials.
@@ -156,6 +156,7 @@ def build_context(db: Session, inc: Incident, question: str) -> tuple[list[assis
     latest = db.scalars(select(Analysis).where(Analysis.incident_id == inc.id, Analysis.status == "succeeded")
                         .order_by(Analysis.created_at.desc()).limit(1)).first()
     r = latest.result if latest else None
+    view = rca.build(db, inc)
     events = [e for e in inc.events if e.severity not in ("INFO", "DEBUG") or e.evidence_id == inc.primary_evidence_id]
     inc_block = {
         "label": "INC",
@@ -171,13 +172,19 @@ def build_context(db: Session, inc: Incident, question: str) -> tuple[list[assis
         "investigation": None if not r else {
             "summary": r.get("summary"), "category": r.get("category"),
             "root_cause": (r.get("root_cause") or {}).get("statement"),
-            "evidence_status": (r.get("root_cause") or {}).get("evidence_status"),
+            "log_support_for_root_cause": rca.LOG_SUPPORT.get((r.get("root_cause") or {}).get("evidence_status")),
             "reasoning": (r.get("root_cause") or {}).get("reasoning"),
             "alternatives": [{"title": a.get("title"), "evidence_strength": a.get("evidence_strength")}
                              for a in r.get("alternatives", [])],
             "remediation": r.get("remediation"), "prevention": r.get("prevention"),
             "missing_information": r.get("missing_information"),
         },
+        # Kept apart from the investigation so an assumption is never reported as a checked fact.
+        "verification": {"root_cause_state": (view["inference"] or {}).get("state"), "why": (view["inference"] or {}).get("state_reason"),
+                         "fix_state": view["fix"]["state"],
+                         "checks_done": [{"check": c["check"], "outcome": c["result"]["outcome"], "finding": _clip(c["result"]["finding"], 300)}
+                                         for c in view["validation"]["checks"] if c["result"]],
+                         "checks_open": [c["check"] for c in view["validation"]["checks"] if not c["result"]]},
         "investigation_status": "completed" if r else (inc.analysis_error and f"failed: {inc.analysis_error}") or "not investigated yet",
         "resolution_notes": inc.resolution_notes,
         "resolved_at": inc.resolved_at.isoformat() if inc.resolved_at else None,
