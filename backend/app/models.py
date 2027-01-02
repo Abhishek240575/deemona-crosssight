@@ -873,3 +873,63 @@ class MappingRepairChange(Base):
     fault_ids: Mapped[list] = mapped_column(JsonType, default=list)
     evidence_ids: Mapped[list] = mapped_column(JsonType, default=list)
     line: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class MappingRegressionCase(Base):
+    """What one port has to give for given inputs. Belongs to the mapping, so every later repair is held to it."""
+
+    __tablename__ = "mapping_regression_cases"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    transformation: Mapped[str] = mapped_column(Text)
+    port: Mapped[str] = mapped_column(Text)
+    inputs: Mapped[dict] = mapped_column(JsonType, default=dict)  # port -> text, or null for NULL
+    expected_kind: Mapped[str] = mapped_column(String(10))  # value | null | error
+    expected: Mapped[str | None] = mapped_column(Text, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MappingTestRun(Base):
+    """Evidence from PowerCenter: an export made after the import, or the log of a test run. Never changed."""
+
+    __tablename__ = "mapping_test_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    repair_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # import | run
+    environment: Mapped[str] = mapped_column(String(200))
+    filename: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64))
+    file_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    facts: Mapped[dict] = mapped_column(JsonType, default=dict)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MappingValidationResult(Base):
+    """The result of one validation level of a repair. Rows are only added; the newest per level counts.
+    A level without a row has not run."""
+
+    __tablename__ = "mapping_validation_results"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    repair_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    sha256: Mapped[str] = mapped_column(String(64))
+    level: Mapped[str] = mapped_column(String(4))  # V1..V5, R
+    status: Mapped[str] = mapped_column(String(12))  # passed | failed | incomplete
+    summary: Mapped[str] = mapped_column(Text)
+    items: Mapped[list] = mapped_column(JsonType, default=list)
+    validator_version: Mapped[str] = mapped_column(String(40))
+    test_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

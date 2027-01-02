@@ -21,7 +21,7 @@ from ..security import audit
 from ..security.deps import AuthContext, require
 from ..security.rbac import Perm
 from ..security.crypto import EncryptionUnavailable
-from ..services import jobs, mapping_index, mapping_store, repair_package, repairs
+from ..services import jobs, mapping_index, mapping_store, repair_package, repairs, validation
 
 router = APIRouter(prefix="/api/v1/repairs", tags=["repairs"])
 _SECRET = re.compile(r"passw|pwd|secret|credential|private.?key|access.?key|api.?key|token", re.IGNORECASE)
@@ -242,7 +242,7 @@ def get_package(repair_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.MA
     except mapping_store.Damaged as exc:
         raise HTTPException(500, "A stored file does not match its SHA-256, so nothing was sent. Restore the database from a backup.") from exc
     out = _out(db, r)
-    data = repair_package.build(out.model_dump(), original, proposed)
+    data = repair_package.build(out.model_dump(), validation.report(db, r), original, proposed)
     audit.record(db, ctx, "mapping.repair_package_downloaded", target_type="mapping_repair", target_id=r.id,
                  details={"mapping": out.mapping, "original_sha256": files[0].sha256, "proposed_sha256": files[1].sha256})
     db.commit()

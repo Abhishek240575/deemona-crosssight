@@ -67,7 +67,7 @@ export default function RepairPage() {
         {d.incident_id && <> for <Link href={`/incidents/${d.incident_id}`}>{d.incident_title}</Link></>}
       </p>
       {working && <div className="banner info">The repair is being worked on. With Claude this can take a minute or two. The page updates by itself.</div>}
-      {d.status === "proposed" && <div className="banner warn"><b>This is a proposal. Nobody has approved it and it has not been run.</b> Review each change, then import the file into a non-production folder and test it there.</div>}
+      {d.status === "proposed" && <div className="banner warn"><b>This is a proposal. Nobody has approved it.</b> Review each change, then see how far it has been checked and add your test results in the <Link href={`/validation/${d.id}`}>Validation Centre</Link>.</div>}
       {d.status === "needs_information" && (
         <div className="banner warn">
           <b>{d.reason}</b>
@@ -87,7 +87,7 @@ export default function RepairPage() {
       )}
       {d.checks.length > 0 && (
         <div className="panel">
-          <h2>Checks</h2>
+          <h2>Checks made with the repair</h2>
           <p className="muted">Done by CrossSight&apos;s own code, not by Claude.</p>
           <table>
             <thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead>
@@ -114,7 +114,7 @@ export default function RepairPage() {
         {d.proposed && (
           <p>
             <button type="button" className="secondary" onClick={() => api.downloadRepairPackage(d.id, `${d.mapping}_repair_v${d.original.version_no}.zip`).catch((e) => setErr((e as Error).message))}>Download repair package</button>{" "}
-            <span className="muted">A ZIP with both files, the changes, the checks and a SHA-256 for each file.</span>
+            <span className="muted">A ZIP with both files, the changes, the validation report and a SHA-256 for each file.</span>
           </p>
         )}
       </div>
