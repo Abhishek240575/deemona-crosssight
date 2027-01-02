@@ -299,7 +299,7 @@ _thread: threading.Thread | None = None
 
 
 def _loop() -> None:
-    from . import jobs
+    from . import jobs, mapping_index
     from ..db import session_factory
     from .iics_poller import poll_due
 
@@ -316,6 +316,12 @@ def _loop() -> None:
                 pass
         except Exception:
             log.exception("Background job worker error")
+        try:
+            with session_factory()() as db:
+                while mapping_index.run_one(db) and not _stop.is_set():
+                    pass
+        except Exception:
+            log.exception("Mapping reader error")
         try:
             while run_due() and not _stop.is_set():
                 pass

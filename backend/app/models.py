@@ -727,3 +727,97 @@ class MappingVersion(Base):
         UniqueConstraint("asset_id", "file_id", name="uq_mapping_versions_file"),
         UniqueConstraint("id", "tenant_id", name="uq_mapping_versions_id_tenant"),
     )
+
+
+class MappingAnalysis(Base):
+    """What reading a mapping version gave (app/services/mapping_index.py). This and the tables below are
+    derived from the stored original and are rebuilt when `reader_version` is behind."""
+
+    __tablename__ = "mapping_analyses"
+
+    version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    reader_version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20))  # ready | failed
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    settings: Mapped[dict] = mapped_column(JsonType, default=dict)
+    not_modelled: Mapped[dict] = mapped_column(JsonType, default=dict)
+    findings: Mapped[list] = mapped_column(JsonType, default=list)
+    analysed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class _OfVersion:
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    line: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class MappingTransformation(_OfVersion, Base):
+    __tablename__ = "mapping_transformations"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(30))
+    native_type: Mapped[str] = mapped_column(Text)
+    definition: Mapped[str] = mapped_column(Text)
+    defined: Mapped[bool] = mapped_column(Boolean)
+    groups: Mapped[list] = mapped_column(JsonType)
+    rules: Mapped[list] = mapped_column(JsonType)
+    properties: Mapped[dict] = mapped_column(JsonType)
+
+
+class MappingPort(_OfVersion, Base):
+    __tablename__ = "mapping_ports"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    transformation_id: Mapped[int] = mapped_column(ForeignKey("mapping_transformations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(Text)
+    is_input: Mapped[bool] = mapped_column(Boolean)
+    is_output: Mapped[bool] = mapped_column(Boolean)
+    is_variable: Mapped[bool] = mapped_column(Boolean)
+    datatype: Mapped[str] = mapped_column(Text)
+    precision: Mapped[int] = mapped_column(BigInteger)
+    scale: Mapped[int] = mapped_column(BigInteger)
+    nullable: Mapped[bool] = mapped_column(Boolean)
+    default: Mapped[str] = mapped_column(Text)
+    expression: Mapped[str] = mapped_column(Text)
+    group: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text)
+    fed_by: Mapped[list] = mapped_column(JsonType)
+
+
+class MappingLink(_OfVersion, Base):
+    __tablename__ = "mapping_links"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    from_transformation: Mapped[str] = mapped_column(Text)
+    from_port: Mapped[str] = mapped_column(Text)
+    to_transformation: Mapped[str] = mapped_column(Text)
+    to_port: Mapped[str] = mapped_column(Text)
+
+
+class MappingParameter(Base):
+    """A parameter's name and use. Its value is never stored here."""
+
+    __tablename__ = "mapping_parameters"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(20))
+    declared: Mapped[bool] = mapped_column(Boolean)
+    datatype: Mapped[str] = mapped_column(Text)
+    has_default: Mapped[bool] = mapped_column(Boolean)
+    used_in: Mapped[list] = mapped_column(JsonType)
+
+
+class MappingDependency(Base):
+    __tablename__ = "mapping_dependencies"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    kind: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(Text)
+    via: Mapped[str] = mapped_column(Text)

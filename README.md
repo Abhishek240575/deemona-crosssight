@@ -57,6 +57,19 @@ trigger refuses changes and deletes. Storing needs `CROSSSIGHT_ENCRYPTION_KEY`, 
 list, or stored files can't be read. `CROSSSIGHT_MAPPING_STORAGE_MB_PER_TENANT` (default 100) limits the space. IDMC exports are
 not supported yet.
 
+## Mapping Intelligence
+
+Each stored version is read into one platform-neutral model (`backend/app/mapping/model.py`): transformations, ports, conditions,
+links, parameters, dependencies and session settings, each with its line in the file. Opening a version shows the transformation
+graph, where any port's value comes from and goes to, and structural checks such as broken links, missing ports, loops and
+undeclared parameters. No Claude call is made.
+
+- The reader (`mapping/lossless.py`) finds values by position. Before a version is shown, a standard XML parser must agree with every
+  value, and writing them all back must give the identical file.
+- The checks cover structure only. They don't check datatypes or expression syntax, and don't show that a mapping runs.
+- Parameter values and passwords are left out of the model. Parts of an export the reader doesn't know are listed on the screen.
+- Only synthetic exports have been tried. IDMC mappings need an adapter of their own (`mapping/adapters/`).
+
 ## Running investigations safely
 
 Investigations that people start are stored as jobs (`background_jobs`) before they run. If the server restarts half-way,
