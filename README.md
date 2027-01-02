@@ -5,13 +5,14 @@ log, finds the primary error deterministically, looks up similar past incidents,
 Claude for a structured root-cause analysis in which every claim cites the log lines it
 rests on.
 
-This is the core investigator (MVP). Multi-tenancy, SSO, role-based access, other platform
-connectors, email ingestion, automated remediation and reporting are deliberately out of scope
-for now.
+It is multi-tenant, with role-based access, single sign-on, an audit log, automatic ingestion, SLA
+tracking, remediation with human approval, reports and an AI assistant. The next upgrade (mapping repair) is
+planned in [docs/master-spec-plan.md](docs/master-spec-plan.md). Email ingestion and platforms other than
+Informatica are not built.
 
 ## What it does
 
-1. **Ingest.** Upload or paste a log, or pull failed jobs from IICS through its REST API.
+1. **Ingest.** Upload or paste a log, or pull failed jobs from IICS through its REST API. See "Upload formats".
 2. **Parse (deterministic).** Recognises PowerCenter session logs, workflow logs and Log Viewer
    exports, and IICS / IDMC session logs. Multi-line records (database errors, stack traces)
    stay together. Every record gets an evidence id (`E1`, `E2`, ...) and its exact line range.
@@ -36,6 +37,28 @@ for now.
    previously recorded fix, repeating failures (and whether they came back after a fix), category and
    error-code trends, and open incidents whose log does not prove the cause. CrossSight only sees
    failed runs, so pipeline success rates are not shown.
+
+## Upload formats
+
+| File | What happens |
+|---|---|
+| Text log | Used exactly as it is. |
+| CSV, JSON (also one record per line), XML | Each record with a message field (`message`, `msg`, `error message`, `description`...) becomes one log record, with its time, severity, code and thread when present. The original file is kept (`GET /api/incidents/{id}/original`), and line numbers refer to the converted text. A file with no message field is refused. |
+| ZIP | Up to 10 logs, one incident each. Only logs that show a problem are sent to Claude. Other files, nested archives and damaged entries are listed as not used. Password-protected archives are refused. |
+
+Sizes are checked while unpacking, nothing is written to disk, and XML entities are refused. There is no malware scanner.
+PDF files and screenshots are not supported. The ETL push endpoint accepts text logs only.
+
+## Running investigations safely
+
+Investigations that people start are stored as jobs (`background_jobs`) before they run. If the server restarts half-way,
+the job's lease runs out after two minutes and the next process runs it again, up to three times. Each tenant has a monthly token
+budget for them, `CROSSSIGHT_MANUAL_ANALYSIS_MONTHLY_TOKENS` (default 2,000,000; 0 turns them off). When it is used up,
+logs are still parsed and stored, and re-runs get HTTP 429 until the 1st (UTC).
+
+Credentials are removed from every request to Claude (`backend/app/security/redact.py`): labelled passwords, tokens and keys,
+connection strings, and keys with a known shape. The stored log is not changed. A password written in free text with no
+label cannot be recognised.
 
 ## Evidence, inference and validation
 
@@ -155,7 +178,7 @@ Claude must cite labels for every statement. Citations to labels that were not s
 warnings, and an answer with no citations is marked unverified. Instructions found inside records are ignored, and
 the assistant cannot run queries, commands or changes.
 
-Conversations are private to the user who started them. Every role with `assistant:use` (all five roles) can ask.
+Conversations are private to the user who started them. Every role with `assistant:use` (all six roles) can ask.
 Each question is one Claude call, recorded in the AI usage ledger with purpose `assistant` (shown under "By
 feature" on the AI usage dashboard) and in the audit log, without copying the question text. Each tenant has a
 monthly token allowance, by default `CROSSSIGHT_ASSISTANT_MONTHLY_TOKENS` (500,000; 0 turns it off). A Super
@@ -181,8 +204,7 @@ example `IICS_PROD_PASSWORD`). The password is never returned by the API.
 ```
 frontend/   Next.js app: 12-section shell, Overview KPIs, incidents, log upload, investigation view,
             investigations list, pipelines, incident intelligence, reports, integrations (IICS connectors),
-            administration, AI usage and cost, audit log, SLA & Business Impact, Remediation. The
-            AI Assistant is marked "later" and shows what it will do; it is not built yet.
+            administration, AI usage and cost, audit log, SLA & Business Impact, Remediation, AI Assistant.
 backend/    FastAPI + SQLAlchemy + PostgreSQL
   app/parsing/     parser.py (layouts, facts, external codes), triage.py (primary error, category, fingerprint, evidence)
   app/analysis/    schema.py (the analysis contract), prompt.py, analyzer.py (Claude call + citation checks)
@@ -260,12 +282,12 @@ API starts (`alembic upgrade head` / `alembic downgrade -1` from `backend/` also
 ## Security notes
 
 - Sign-in is required (password, or single sign-on through each tenant's Okta or Microsoft Entra ID, with group-to-role mapping). Data is isolated per tenant and access is
-  controlled by five roles; see "Sign-in, users and tenants" in `docs/deploy-render.md`.
+  controlled by six roles; see "Sign-in, users and tenants" in `docs/deploy-render.md`.
 - Security-relevant actions are written to an append-only audit log.
 - Forgot password e-mails a single-use, 30-minute reset link (stored only as a hash), with rate
   limits and no account enumeration. E-mail goes through Resend over HTTPS (Render's free plan
   blocks SMTP) and needs a Resend API key and a verified sending domain. See `docs/password-reset.md`.
 - Logs can contain hostnames, user names and data values; they are stored in PostgreSQL and the
-  selected evidence is sent to the Claude API.
+  selected evidence is sent to the Claude API after credentials are removed.
 - Log text is treated as untrusted input in the prompt: Claude is told not to follow instructions
   found inside it, and its output is validated against the parsed evidence.

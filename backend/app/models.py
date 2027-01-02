@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -37,6 +38,7 @@ ROLES = (
     "tenant_admin",
     "data_engineering_analyst",
     "etl_operations_operator",
+    "change_approver",
     "read_only_auditor",
 )
 
@@ -201,6 +203,10 @@ class Incident(Base):
     log_filename: Mapped[str | None] = mapped_column(String(300), nullable=True)
     raw_log: Mapped[str] = mapped_column(Text)
     log_format: Mapped[str] = mapped_column(String(40))
+    # Set when the upload was not a text log: `raw_log` is then the text CrossSight made from it, and
+    # `original_upload` is the file exactly as received.
+    source_format: Mapped[str] = mapped_column(String(10), default="text")  # text | csv | json | xml
+    original_upload: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
     total_lines: Mapped[int] = mapped_column(Integer, default=0)
 
     # Deterministic triage
@@ -628,3 +634,25 @@ class IngestionJob(Base):
         Index("ix_ingestion_jobs_status_next", "status", "next_attempt_at"),
         Index("ix_ingestion_jobs_token_created", "token_id", "created_at"),
     )
+
+
+class BackgroundJob(Base):
+    """Work a person started that must survive a restart (app/services/jobs.py). The process running a
+    job renews `lease_until`; when that process dies the lease runs out and another one picks the job up."""
+
+    __tablename__ = "background_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(40))  # incident_analysis
+    incident_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), nullable=True, index=True)
+    payload: Mapped[dict] = mapped_column(JsonType, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued | running | succeeded | failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (Index("ix_background_jobs_status_created", "status", "created_at"),)

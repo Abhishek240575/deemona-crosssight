@@ -6,7 +6,6 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
 from ..connectors.iics import IICSClient, IICSError
 from ..db import get_db
 from ..models import Connector, Incident
@@ -17,7 +16,8 @@ from ..security.crypto import EncryptionUnavailable, decrypt, encrypt
 from ..security.deps import AuthContext, require
 from ..security.rbac import Perm
 from ..services import ingestion, iics_poller
-from ..services.incidents import analysis_task, create_incident
+from ..services.incidents import create_incident
+from .incidents import schedule_analysis
 
 router = APIRouter(prefix="/api/connectors", tags=["connectors"])
 
@@ -198,10 +198,9 @@ def import_jobs(connector_id: uuid.UUID, body: ImportIn, background: BackgroundT
                 audit.record(db, ctx, "incident.create", target_type="incident", target_id=incident.id,
                              details={"source": "iics_api", "connector": c.name, "log_id": log_id})
                 db.commit()
-                if body.analyze and get_settings().analysis_enabled and ctx.can(Perm.INCIDENTS_ANALYZE):
-                    incident.status = "analyzing"
+                if body.analyze:
+                    schedule_analysis(db, background, incident, ctx)
                     db.commit()
-                    background.add_task(analysis_task, incident.id)
                 results.append(ImportResult(log_id=log_id, incident_id=incident.id, status="imported"))
             except IICSError as exc:
                 results.append(ImportResult(log_id=log_id, incident_id=None, status="failed", error=str(exc)))

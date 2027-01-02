@@ -33,7 +33,7 @@ class SSOIn(BaseModel):
     scopes: str | None = Field(None, max_length=300)
     email_domains: list[str] = Field(min_length=1, max_length=20)
     groups_claim: str = Field("groups", min_length=1, max_length=100)
-    role_mapping: dict[str, Literal["tenant_admin", "data_engineering_analyst", "etl_operations_operator", "read_only_auditor"]] = Field(
+    role_mapping: dict[str, Literal["tenant_admin", "data_engineering_analyst", "etl_operations_operator", "change_approver", "read_only_auditor"]] = Field(
         default_factory=dict, max_length=50)
     auto_provision: bool = False
     sso_only: bool = False

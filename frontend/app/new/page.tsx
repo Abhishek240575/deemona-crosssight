@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { api } from "@/lib/api";
+import { api, IncidentDetail } from "@/lib/api";
 
 export default function NewIncidentPage() {
   const router = useRouter();
@@ -15,6 +16,7 @@ export default function NewIncidentPage() {
   const [folder, setFolder] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<IncidentDetail | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -41,6 +43,11 @@ export default function NewIncidentPage() {
           folder: folder || undefined,
         });
       }
+      if (incident.also_created.length || incident.skipped_files.length) {
+        setCreated(incident); // a ZIP file: show what was made from it
+        setBusy(false);
+        return;
+      }
       router.push(`/incidents/${incident.id}`);
     } catch (err) {
       setError((err as Error).message);
@@ -48,11 +55,27 @@ export default function NewIncidentPage() {
     }
   }
 
+  if (created) {
+    return (
+      <div className="panel">
+        <h1>Logs read from {file?.name}</h1>
+        <ul>
+          {[created, ...created.also_created].map((i) => <li key={i.id}><Link href={`/incidents/${i.id}`}>{i.title}</Link></li>)}
+        </ul>
+        {created.skipped_files.length > 0 && (
+          <div className="banner warn"><b>Not used:</b><ul style={{ margin: "4px 0 0" }}>{created.skipped_files.map((s) => <li key={s}>{s}</li>)}</ul></div>
+        )}
+        <button className="secondary" onClick={() => { setCreated(null); setFile(null); }}>Upload another file</button>
+      </div>
+    );
+  }
+
   return (
     <>
       <h1>Investigate a log</h1>
       <p className="muted">
         Upload a PowerCenter session or workflow log (text, or exported from the Log Viewer) or an IICS / IDMC session log.
+        CSV, JSON and XML log exports work when they have a message field, and a ZIP file can hold up to 10 logs.
         CrossSight parses it, picks the primary error, looks for similar past incidents and asks Claude for a root-cause analysis.
         To pull failed IICS jobs directly, use <a href="/connectors">IICS connectors</a>.
       </p>
@@ -62,7 +85,7 @@ export default function NewIncidentPage() {
           <label><input type="radio" checked={mode === "paste"} onChange={() => setMode("paste")} /> Paste text</label>
         </div>
         {mode === "upload" ? (
-          <input type="file" accept=".log,.txt,.out,text/plain" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <input type="file" accept=".log,.txt,.out,.csv,.json,.jsonl,.xml,.zip,text/plain" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         ) : (
           <textarea rows={14} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste log lines or an error message" />
         )}

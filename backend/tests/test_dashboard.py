@@ -129,6 +129,12 @@ def test_ai_usage_permissions(client):
         assert client.get("/api/dashboard/overview", headers=h).status_code == 200
 
 
+def test_ai_usage_before_any_usage_has_every_total(client):
+    totals = client.get("/api/dashboard/ai-usage").json()["totals"]
+    for k in ("calls", "succeeded", "calls_without_usage", "input_tokens", "output_tokens", "estimated_cost_usd"):
+        assert totals[k] == 0, k
+
+
 def test_ledger_backfill_migration(client, fixture_text):
     from sqlalchemy import text
 

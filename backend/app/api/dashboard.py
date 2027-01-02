@@ -17,6 +17,7 @@ from ..security.deps import AuthContext, require
 from ..security.rbac import Perm
 from ..services import executive
 from ..services import sla as sla_service
+from ..services.jobs import manual_budget
 from ..services.pricing import PRICES_CHECKED, estimate_usd, price_table
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -286,7 +287,9 @@ def ai_usage(
         f"SELECT count(DISTINCT u.incident_id) AS n FROM ai_usage_events u WHERE {scope} AND u.created_at >= :since",
         **p,
     )["n"]
-    totals.setdefault("calls", 0)
+    # A tenant with no usage yet still gets every total, as zero.
+    for k in ("calls", "succeeded", "calls_without_usage", "input_tokens", "output_tokens"):
+        totals.setdefault(k, 0)
     totals.setdefault("estimated_cost_usd", 0.0)
     totals["incidents_analysed"] = incidents
     totals["avg_cost_per_call_usd"] = totals["estimated_cost_usd"] / totals["calls"] if totals["calls"] else None
@@ -308,6 +311,7 @@ def ai_usage(
         "by_tenant": sorted(by_tenant.values(), key=lambda v: -v["estimated_cost_usd"]),
         "by_purpose": sorted(by_purpose.values(), key=lambda v: -v["estimated_cost_usd"]),
         "daily": daily,
+        "manual_budget": manual_budget(db, ctx.tenant_id),
         "pricing": {
             "checked": PRICES_CHECKED,
             "currency": "USD",

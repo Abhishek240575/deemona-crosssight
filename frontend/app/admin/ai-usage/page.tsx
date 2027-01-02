@@ -170,6 +170,15 @@ export default function AIUsagePage() {
             </div>
           </div>
 
+          <div className="panel">
+            <h2>Monthly budget for investigations started by people</h2>
+            <p>
+              {int(data.manual_budget.tokens_used)} of {int(data.manual_budget.monthly_token_limit)} tokens used this month by {me?.tenant.name}
+              {data.manual_budget.exhausted && <span className="badge sev-high" style={{ marginLeft: 6 }}>{data.manual_budget.monthly_token_limit > 0 ? "used up" : "turned off"}</span>}
+            </p>
+            <p className="muted">Covers uploads, imports, re-runs and re-investigations from feedback. When it is used up, logs are still parsed and stored, but not sent to Claude until the 1st (UTC). Set CROSSSIGHT_MANUAL_ANALYSIS_MONTHLY_TOKENS to change it. Automatic investigations have their own budget under Automatic Ingestion.</p>
+          </div>
+
           {can(me, "tenants:manage") && <AssistantLimits />}
 
           <div className="panel">

@@ -3,6 +3,8 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -10,8 +12,10 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import Analysis, Incident
 from ..parsing.base import Platform
+from ..parsing.extract import ExtractError, decode, extract
 from ..schemas import (
     AnalysisOut,
+    CreatedRef,
     EventOut,
     FeedbackIn,
     MappingDesignOut,
@@ -27,14 +31,13 @@ from ..schemas import (
 )
 from ..services.incidents import (
     REJECTING_VERDICTS,
-    analysis_task,
     create_incident,
     record_feedback,
     reinvestigations_used,
     resolve_incident,
 )
 from ..mapping.powercenter_xml import MappingParseError, parse_export
-from ..services import mapping_design, rca
+from ..services import jobs, mapping_design, rca
 from ..services.similarity import find_similar, recurrence_count
 from ..security import audit
 from ..security.deps import AuthContext, require
@@ -44,21 +47,10 @@ router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
 def decode_log(data: bytes) -> str:
-    if not data.strip():
-        raise HTTPException(422, "The log is empty.")
-    sample = data[:65536]
-    if sample.count(b"\x00") > len(sample) // 20:
-        raise HTTPException(
-            422,
-            "This looks like a binary PowerCenter log (.bin). Export it as text from the Log Viewer, "
-            "or enable 'Write Backward Compatible Session Log File' on the session, then upload the text log.",
-        )
-    for encoding in ("utf-8", "cp1252"):
-        try:
-            return data.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return data.decode("utf-8", errors="replace")
+    try:
+        return decode(data)
+    except ExtractError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 def _platform(value: str | None) -> Platform | None:
@@ -70,10 +62,24 @@ def _platform(value: str | None) -> Platform | None:
         raise HTTPException(422, f"Unknown platform {value!r}; use powercenter, iics or auto.") from exc
 
 
-def _schedule(background: BackgroundTasks, incident: Incident, analyze: bool, ctx: AuthContext) -> None:
-    if analyze and get_settings().analysis_enabled and ctx.can(Perm.INCIDENTS_ANALYZE):
-        incident.status = "analyzing"
-        background.add_task(analysis_task, incident.id)
+def schedule_analysis(db: Session, background: BackgroundTasks, incident: Incident, ctx: AuthContext) -> bool:
+    """Start the investigation of a new incident when it is allowed and within the month's budget.
+    The caller commits; the job starts after the response and survives a restart."""
+    if not get_settings().analysis_enabled or not ctx.can(Perm.INCIDENTS_ANALYZE):
+        return False
+    budget = jobs.manual_budget(db, incident.tenant_id)
+    if budget["exhausted"]:
+        incident.analysis_error = f"Not analysed yet. {jobs.budget_message(budget)}"
+        return False
+    job = jobs.enqueue_analysis(db, incident, user_id=ctx.user.id)
+    background.add_task(jobs.run_now, job.id)
+    return True
+
+
+def _require_budget(db: Session, ctx: AuthContext) -> None:
+    budget = jobs.manual_budget(db, ctx.tenant_id)
+    if budget["exhausted"]:
+        raise HTTPException(429, jobs.budget_message(budget))
 
 
 def _detail(db: Session, incident: Incident) -> IncidentDetail:
@@ -89,6 +95,7 @@ def _detail(db: Session, incident: Incident) -> IncidentDetail:
         facts=incident.facts or {},
         log_filename=incident.log_filename,
         log_format=incident.log_format,
+        source_format=incident.source_format,
         total_lines=incident.total_lines,
         primary_evidence_id=incident.primary_evidence_id,
         primary_error_message=incident.primary_error_message,
@@ -121,22 +128,39 @@ async def upload_log(
     data = await file.read(settings.max_upload_bytes + 1)
     if len(data) > settings.max_upload_bytes:
         raise HTTPException(413, f"Log is larger than {settings.max_upload_bytes // (1024 * 1024)} MB.")
-    text = decode_log(data)
-    incident = create_incident(
-        db,
-        text=text,
-        platform=_platform(platform),
-        source="upload",
-        filename=file.filename,
-        metadata={"workflow": workflow or "", "session": session or "", "folder": folder or ""},
-        tenant_id=ctx.tenant_id,
-        created_by_user_id=ctx.user.id,
-    )
-    _schedule(background, incident, analyze, ctx)
-    audit.record(db, ctx, "incident.create", target_type="incident", target_id=incident.id,
-                 details={"source": "upload", "filename": file.filename, "analyze": incident.status == "analyzing"})
-    db.commit()
-    return _detail(db, incident)
+    plat = _platform(platform)
+    try:
+        # Off the event loop: unpacking and converting a large file takes a while.
+        found = await run_in_threadpool(extract, file.filename or "", data, settings.max_upload_bytes)
+    except ExtractError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    created: list[Incident] = []
+    for item in found.logs:
+        incident = create_incident(
+            db,
+            text=item.text,
+            platform=plat,
+            source="upload",
+            filename=item.name or None,
+            metadata={"workflow": workflow or "", "session": session or "", "folder": folder or ""},
+            tenant_id=ctx.tenant_id,
+            created_by_user_id=ctx.user.id,
+        )
+        incident.source_format, incident.original_upload = item.source_format, item.original
+        # A log without any problem in it is only worth a Claude call when it was sent on its own.
+        started = (analyze and (len(found.logs) == 1 or incident.primary_evidence_id is not None)
+                   and schedule_analysis(db, background, incident, ctx))
+        audit.record(db, ctx, "incident.create", target_type="incident", target_id=incident.id,
+                     details={"source": "upload", "filename": item.name, "analyze": started,
+                              **({"archive": file.filename} if len(found.logs) > 1 or item.name != file.filename else {})})
+        db.commit()
+        created.append(incident)
+    # Open on the first log that shows a problem.
+    main = next((i for i in created if i.primary_evidence_id), created[0])
+    out = _detail(db, main)
+    out.also_created = [CreatedRef(id=i.id, title=i.title) for i in created if i is not main]
+    out.skipped_files = found.skipped
+    return out
 
 
 @router.post("/paste", response_model=IncidentDetail, status_code=201)
@@ -151,9 +175,9 @@ def paste_log(body: PasteIn, background: BackgroundTasks, ctx: AuthContext = Dep
         tenant_id=ctx.tenant_id,
         created_by_user_id=ctx.user.id,
     )
-    _schedule(background, incident, body.analyze, ctx)
+    started = body.analyze and schedule_analysis(db, background, incident, ctx)
     audit.record(db, ctx, "incident.create", target_type="incident", target_id=incident.id,
-                 details={"source": "paste", "analyze": incident.status == "analyzing"})
+                 details={"source": "paste", "analyze": started})
     db.commit()
     return _detail(db, incident)
 
@@ -225,6 +249,17 @@ def get_log_lines(
     return LogLines(start=start, end=end, total_lines=len(lines), lines=lines[start - 1 : end])
 
 
+@router.get("/{incident_id}/original")
+def download_original(incident_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
+                      db: Session = Depends(get_db)):
+    """The uploaded CSV, JSON or XML file exactly as received (text logs are stored unconverted)."""
+    incident = _get(db, incident_id, ctx)
+    if incident.original_upload is None:
+        raise HTTPException(404, "This log was not converted; the log shown is the original.")
+    return Response(incident.original_upload, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="original.{incident.source_format}"'})
+
+
 @router.get("/{incident_id}/analyses", response_model=list[AnalysisOut])
 def list_analyses(incident_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)),
                   db: Session = Depends(get_db)):
@@ -241,7 +276,8 @@ def reanalyze(incident_id: uuid.UUID, background: BackgroundTasks,
         raise HTTPException(409, "An analysis is already running for this incident.")
     if not get_settings().analysis_enabled:
         raise HTTPException(503, "Claude analysis is disabled (CROSSSIGHT_ANALYSIS_ENABLED=false).")
-    _schedule(background, incident, True, ctx)
+    _require_budget(db, ctx)
+    schedule_analysis(db, background, incident, ctx)
     audit.record(db, ctx, "incident.analyze", target_type="incident", target_id=incident.id)
     db.commit()
     return _detail(db, incident)
@@ -268,6 +304,7 @@ def give_feedback(incident_id: uuid.UUID, analysis_id: uuid.UUID, body: Feedback
             raise HTTPException(503, "Claude analysis is disabled (CROSSSIGHT_ANALYSIS_ENABLED=false).")
         if incident.status == "analyzing":
             raise HTTPException(409, "An analysis is already running for this incident.")
+        _require_budget(db, ctx)
         if reinvestigations_used(db, incident.id) >= settings.feedback_max_reinvestigations:
             raise HTTPException(
                 429,
@@ -280,8 +317,8 @@ def give_feedback(incident_id: uuid.UUID, analysis_id: uuid.UUID, body: Feedback
                  details={"analysis_id": str(analysis.id), "attempt": analysis.attempt, "verdict": body.verdict,
                           "reinvestigate": wants_rerun})
     if wants_rerun:
-        incident.status = "analyzing"
-        background.add_task(analysis_task, incident.id, fb.id)
+        job = jobs.enqueue_analysis(db, incident, user_id=ctx.user.id, feedback_id=fb.id)
+        background.add_task(jobs.run_now, job.id)
     db.commit()
     db.refresh(incident)
     return _detail(db, incident)

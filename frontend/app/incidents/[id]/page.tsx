@@ -314,6 +314,13 @@ export default function IncidentPage() {
         <div>
           {incident.status === "analyzing" && <div className="banner info">Claude is analysing this incident. This page refreshes automatically.</div>}
           {incident.status === "analysis_failed" && <div className="banner err">Analysis failed: {incident.analysis_error}</div>}
+          {incident.status === "new" && incident.analysis_error && <div className="banner warn">{incident.analysis_error}</div>}
+          {incident.source_format !== "text" && (
+            <div className="banner info">
+              This log was converted from {incident.source_format.toUpperCase()}. Line numbers refer to the converted text.{" "}
+              <button className="secondary" onClick={() => api.downloadOriginal(incident.id, incident.source_format).catch((e) => setError((e as Error).message))}>Download the original file</button>
+            </div>
+          )}
           {analysis?.validation_warnings?.length ? (
             <div className="banner warn">
               <b>CrossSight corrected this analysis:</b>

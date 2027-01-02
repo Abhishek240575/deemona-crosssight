@@ -101,6 +101,7 @@ people to ask an administrator.
 | Tenant Administrator | Everything in its tenant: users and roles, connectors, delete incidents, read the audit log |
 | Data Engineering Analyst | Upload/import and analyse incidents, resolve them, set up connectors |
 | ETL Operations Operator | Upload/import and analyse incidents, resolve them, use (not set up) connectors |
+| Change Approver | Read incidents and connectors, approve or reject proposed remediation actions, read the audit log; cannot propose, upload or configure |
 | Read-only Auditor | Read incidents, connectors, users and the audit log; change nothing |
 
 The matrix lives in `backend/app/security/rbac.py`.

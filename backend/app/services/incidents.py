@@ -295,14 +295,3 @@ def resolve_incident(db: Session, incident: Incident, notes: str) -> Incident:
     db.commit()
     db.refresh(incident)
     return incident
-
-
-def analysis_task(incident_id: uuid.UUID, feedback_id: uuid.UUID | None = None) -> None:
-    """Entry point for FastAPI background tasks: opens its own DB session."""
-    from ..db import session_factory
-
-    with session_factory()() as db:
-        if feedback_id is None:
-            run_analysis(db, incident_id)
-        else:
-            run_analysis(db, incident_id, purpose=FEEDBACK_PURPOSE, feedback_id=feedback_id)

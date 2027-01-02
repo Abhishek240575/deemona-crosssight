@@ -144,6 +144,42 @@ _ROW_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("rows_rejected", re.compile(r"\brejected rows\s*[:=\[]\s*(\d+)|\brows? rejected\s*[:=\[]\s*(\d+)|\berror rows\s*[:=\[]\s*(\d+)", re.IGNORECASE)),
 ]
 
+# What exactly failed. Read only from warning and error records, the most severe first, so an INFO line that
+# merely names a transformation or a parameter file is never reported as the failed one.
+_FAILURE_FACT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("failed_transformation", re.compile(r"\b(?:in|at|for|of)\s+(?:the\s+)?transformation\s*:?\s*\[([^\]]+)\]", re.IGNORECASE)),
+    ("failed_transformation", re.compile(r"\btransformation\s*:?\s*\[(?!<<)([\w.$ -]+)\]", re.IGNORECASE)),
+    ("failed_port", re.compile(r"\bport\s*:?\s*\[([^\]]+)\]", re.IGNORECASE)),
+    ("parameter_file", re.compile(r"\bparameter file\s*:?\s*\[([^\]]+)\]", re.IGNORECASE)),
+    ("parameter_file", re.compile(r"([^\s\[\]'\"()<>]+\.(?:prm|param|parm))\b", re.IGNORECASE)),
+    ("reject_file", re.compile(r"([^\s\[\]'\"()<>]+\.bad)\b", re.IGNORECASE)),
+]
+_EXPRESSION_START = re.compile(r"\bexpression\s*:?\s*\[(?!<<)", re.IGNORECASE)
+
+
+def _bracketed(text: str, start: int) -> str | None:
+    """The text up to the bracket that closes the one before `start`, allowing brackets inside it."""
+    depth = 1
+    for i in range(start, len(text)):
+        depth += (text[i] == "[") - (text[i] == "]")
+        if depth == 0:
+            return text[start:i].strip() or None
+    return None  # cut off in the log: report nothing rather than part of an expression
+
+
+def _failure_facts(events: list[LogEvent]) -> dict[str, str]:
+    facts: dict[str, str] = {}
+    problems = [e for e in events if e.is_problem]
+    for event in [e for e in problems if e.severity is not Severity.WARNING] + [e for e in problems if e.severity is Severity.WARNING]:
+        for key, pattern in _FAILURE_FACT_PATTERNS:
+            if key not in facts and (m := pattern.search(event.message)):
+                facts[key] = m.group(1).strip()
+        if "failed_expression" not in facts and (m := _EXPRESSION_START.search(event.message)):
+            if expression := _bracketed(event.message, m.end()):
+                facts["failed_expression"] = expression
+    return facts
+
+
 _FAILURE_STATUS = re.compile(
     r"(completed with failure|run terminated|session failed|workflow .* failed|task .* failed|"
     r"\bfailed\b.*\bstatus\b|status \[?failed\]?|terminated unexpectedly)",
@@ -237,7 +273,8 @@ def parse_log(text: str, platform: Platform | None = None) -> ParsedLog:
     detected = platform or detect_platform(text, layout_counts)
     layout = layout or (max(layout_counts, key=layout_counts.get) if layout_counts else "plain_text")
     # Notes are someone's comments, not output of the run, so no fact is read from them.
-    facts = {**extract_facts([e for e in events if e.kind != "note"]), **transcribed_facts}
+    run_events = [e for e in events if e.kind != "note"]
+    facts = {**extract_facts(run_events), **_failure_facts(run_events), **transcribed_facts}
     return ParsedLog(
         platform=detected,
         format=layout,
