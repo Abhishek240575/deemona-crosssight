@@ -197,7 +197,7 @@ def run(db: Session, repair_id: uuid.UUID) -> MappingRepairJob | None:
 
     def check(p: ai.RepairProposal) -> list[str]:
         changes = [Change(c.transformation, c.field, c.name, c.before, c.after) for c in p.changes]
-        kept["changes"], kept["result"] = changes, verify(adapter, identity, m, before, decision, changes, r.facts)
+        kept["changes"], kept["result"] = changes, verify(adapter, identity, m, before, decision, changes, r.facts, described=bool(context or r.problem.strip()))
         return kept["result"].problems
 
     error: AnalysisError | None = None

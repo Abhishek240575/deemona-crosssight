@@ -1,0 +1,8 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6014 : Initializing session [s_m_PRICES] at [Tue Dec 15 01:10:00 2026].
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6686 : Folder: [DW_SALES]
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6685 : Workflow: [wf_PRICES] Run Instance Name: [] Run Id: [5103]
+2026-12-15 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6101 : Mapping name: m_PRICES.
+2026-12-15 01:11:00 : ERROR : (4410 | LKPDP_1) : (IS | IS_TEST) : node03 : TE_7017 : Internal error. Failed to build lookup cache for transformation [LKP_PRICE]. Cache file [/infa/cache/PMLKUP501_1.idx0] could not be extended.
+2026-12-15 01:11:01 : ERROR : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6085 : A fatal error occurred at transformation [LKP_PRICE], and the session is terminating.
+2026-12-15 01:20:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6020 : Session [s_m_PRICES] completed with failure.

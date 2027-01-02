@@ -1,0 +1,4 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-18 03:00:00.000 INFO [TaskManager] Mapping task mt_Sync_Items started. Run ID: 77120
+2026-12-18 03:00:30.000 ERROR [TaskManager] Secure Agent sa-test-07 is not running. The task could not be assigned.
+2026-12-18 03:00:30.100 ERROR [TaskManager] Mapping task mt_Sync_Items failed with status FAILED.

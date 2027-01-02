@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ...security.redact import MASK, redact
@@ -148,8 +148,31 @@ def verify_rebuild(adapter: PowerCenterAdapter, identity: tuple[str, str, str], 
     return r
 
 
+def _unneeded(adapter: PowerCenterAdapter, identity: tuple[str, str, str], before: list[Finding], decision: Decision, changes: list[Change]) -> list[str]:
+    """Places whose change corrects nothing: without it, every fault is gone just the same and no new one appears."""
+    faulty = {(f["transformation"], f["port"].lower()) for f in decision.faults if f["port"]}
+    places = dict.fromkeys((c.transformation, c.field if c.field not in PORT_FIELDS else "", c.name) for c in changes)
+    found = {(f["code"], f["transformation"], f["port"], f["message"]) for f in decision.faults}
+    had = Counter(map(_key, before))
+    out = []
+    for place in places:
+        if not place[1] and (place[0], place[2].lower()) in faulty:
+            continue
+        rest = [replace(c) for c in changes if (c.transformation, c.field if c.field not in PORT_FIELDS else "", c.name) != place]
+        if not rest:
+            continue
+        try:
+            has = Counter(map(_key, after := all_findings(PowerCenterAdapter(Document(apply(adapter, identity, rest))).mapping(*identity))))
+        except (ChangeRefused, LosslessError):
+            continue  # the others can't stand without it
+        if not any(k in has for k in found) and not any(f.severity != "info" and has[_key(f)] > had[_key(f)] for f in after):
+            out.append(f"{place[0]}.{place[2]}")
+    return out
+
+
 def verify(adapter: PowerCenterAdapter, identity: tuple[str, str, str], m: Mapping, before: list[Finding], decision: Decision, changes: list[Change],
-           facts: dict[str, str] | None = None) -> Result:
+           facts: dict[str, str] | None = None, described: bool = False) -> Result:
+    """`described`: a person or a log said what is wrong, so a change can be right without a fault that the checks can see."""
     r = Result()
 
     def note(name: str, problems: list[str], good: str) -> bool:
@@ -177,7 +200,13 @@ def verify(adapter: PowerCenterAdapter, identity: tuple[str, str, str], m: Mappi
          "The structure, expressions, conditions and datatypes were checked again.")
     if decision.faults:
         left = [f for f in decision.faults if has[(f["code"], f["transformation"], f["port"], f["message"])]]
-        note("The faults found before are gone", [f"Still there: {f['message']}" for f in left], f"{len(decision.faults)} found before, none left.")
+        gone = note("The faults found before are gone", [f"Still there: {f['message']}" for f in left], f"{len(decision.faults)} found before, none left.")
+        extra = _unneeded(adapter, identity, before, decision, changes) if gone and len(changes) > 1 else []
+        name = "Every change is needed"
+        if extra and described:
+            r.checks.append({"check": name, "status": "not_run", "detail": f"No fault that the checks can see needs the change of {', '.join(extra)}. Read it closely."})
+        elif gone:
+            note(name, [f"The change of {x} corrects no fault. Leave it out." for x in extra], "Without any one of them, a fault would stay.")
     else:
         r.checks.append({"check": "The faults found before are gone", "status": "not_run",
                          "detail": "The checks found no fault in the original, so they can't show that this change corrects the failure."})

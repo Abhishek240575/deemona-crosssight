@@ -1,0 +1,7 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-16 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6014 : Initializing session [s_m_TRACK] at [Tue Dec 15 01:10:00 2026].
+2026-12-16 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6686 : Folder: [DW_LOG]
+2026-12-16 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6685 : Workflow: [wf_TRACK] Run Instance Name: [] Run Id: [5104]
+2026-12-16 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6101 : Mapping name: m_TRACK.
+2026-12-16 01:15:00 : ERROR : (4410 | TRANSF_1_1_1) : (IS | IS_TEST) : node03 : SORT_40406 : Sorter transformation [SRT_TRACK]: write to temporary file failed: No space left on device.
+2026-12-16 01:20:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6020 : Session [s_m_TRACK] completed with failure.

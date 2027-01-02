@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -15,6 +14,7 @@ from ..mapping.adapters.powercenter_edit import PROPERTIES
 from ..mapping.model import Mapping
 from ..mapping.repair.decide import Decision, IncidentContext
 from . import analyzer
+from .untrusted import as_json
 
 PROMPT_VERSION = "mapping-repair-1"
 SUBMIT_TOOL = "submit_repair"
@@ -102,8 +102,7 @@ def _view(m: Mapping, decision: Decision) -> dict[str, Any]:
 
 
 def _data(tag: str, value: Any) -> str:
-    """JSON with < and > escaped, so text in a customer's file can't close the tag around it."""
-    return f"<{tag}>\n{json.dumps(value, ensure_ascii=False, indent=1).replace('<', '\\u003c').replace('>', '\\u003e')}\n</{tag}>"
+    return f"<{tag}>\n{as_json(value, ensure_ascii=False, indent=1)}\n</{tag}>"
 
 
 def build_message(m: Mapping, decision: Decision, incident: IncidentContext | None, problem: str, facts: dict[str, str]) -> str:

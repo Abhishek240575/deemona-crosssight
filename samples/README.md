@@ -34,6 +34,12 @@ Upload any file on **Investigate a log** (platform: *Detect automatically*).
 parameter file, and a failed date conversion (`TE_7002`). What CrossSight should and should not conclude from each is in
 `backend/tests/test_rca_benchmark.py`.
 
+## Second benchmark set
+
+`held_out/` holds twelve more logs that were written and labelled before CrossSight was run on them. `benchmark/labels.json` has the
+expected platform, line, codes, category and facts of all logs here, and [docs/benchmark-results.md](../docs/benchmark-results.md) the scores.
+Don't change the parser to fit a log in this set without adding new ones, or the set stops saying anything.
+
 ## Mapping export
 
 [mappings/m_LOAD_DIM_CUSTOMER.xml](mappings/m_LOAD_DIM_CUSTOMER.xml) is a hand-written file in the shape of a PowerCenter

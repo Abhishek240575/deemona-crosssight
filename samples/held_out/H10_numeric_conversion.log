@@ -1,0 +1,6 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-18 02:00:00.100 <TASK_5b11aa-MAPPING> INFO: [TM_6014] Initializing session [mt_Calc_Tax] at [Tue Dec 15 02:00:00 2026].
+2026-12-18 02:00:00.110 <TASK_5b11aa-MAPPING> INFO: [TM_6101] Mapping name: m_Calc_Tax.
+2026-12-18 02:02:00.000 <TASK_5b11aa-TRANSF_1_1_1> ERROR: [TE_7002] Transformation stopped due to a fatal error in the mapping. The expression [TO_DECIMAL(TAX_TXT, 2)] contains the following errors [<<Expression Fatal Error>> [TO_DECIMAL]: invalid string for converting to Decimal].
+2026-12-18 02:02:00.010 <TASK_5b11aa-MAPPING> SEVERE: [TM_6085] A fatal error occurred at transformation [EXP_TAX], and the session is terminating.
+2026-12-18 02:09:00.000 <TASK_5b11aa-MAPPING> INFO: [TM_6020] Session [mt_Calc_Tax] completed with failure.

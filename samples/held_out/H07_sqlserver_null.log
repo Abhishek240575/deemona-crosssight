@@ -1,0 +1,8 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-17 02:00:00.100 <TASK_5b11aa-MAPPING> INFO: [TM_6014] Initializing session [mt_Load_Stores] at [Tue Dec 15 02:00:00 2026].
+2026-12-17 02:00:00.110 <TASK_5b11aa-MAPPING> INFO: [TM_6101] Mapping name: m_Load_Stores.
+2026-12-17 02:03:00.000 <TASK_5b11aa-WRITER_1_*_1> SEVERE: [WRT_8229] Database errors occurred:
+Microsoft OLE DB Provider for SQL Server: Cannot insert the value NULL into column 'REGION', table 'DW.dbo.STORES'; column does not allow nulls. INSERT fails.
+SQLSTATE=23000
+2026-12-17 02:03:01.000 <TASK_5b11aa-MAPPING> INFO: Source rows read: 75, Target rows written: 0, Rejected rows: 75
+2026-12-17 02:09:00.000 <TASK_5b11aa-MAPPING> INFO: [TM_6020] Session [mt_Load_Stores] completed with failure.

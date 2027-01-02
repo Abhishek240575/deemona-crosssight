@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     similar_limit: int = 5
 
     cors_origins: str = "http://localhost:3000"
+    # Requests per minute for one signed-in person, or for one address without a sign-in. 0 turns the limit off.
+    api_rate_per_minute: int = 300
 
     # AI Assistant: default monthly token budget per tenant (input + output tokens), overridable
     # per tenant by a Super Administrator. 0 turns the assistant off for tenants without their own limit.

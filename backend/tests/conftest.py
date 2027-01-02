@@ -23,6 +23,7 @@ def client(monkeypatch):
     monkeypatch.setenv("CROSSSIGHT_DATABASE_URL", TEST_DB)
     # Tests drive ingestion jobs themselves (app.services.ingestion.run_due).
     monkeypatch.setenv("CROSSSIGHT_INGEST_WORKER_ENABLED", "false")
+    monkeypatch.setenv("CROSSSIGHT_API_RATE_PER_MINUTE", "0")  # tests/test_throttle.py turns it on
     from app import db as dbmod
     from app.config import get_settings
 

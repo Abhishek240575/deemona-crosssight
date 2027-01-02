@@ -60,5 +60,5 @@ def test_sample(name, platform, layout, line, code, ext, category, facts):
 
 
 def test_every_sample_is_covered():
-    on_disk = {str(p.relative_to(SAMPLES)) for p in SAMPLES.glob("*/*.log")}
+    on_disk = {str(p.relative_to(SAMPLES)) for p in SAMPLES.glob("*/*.log") if p.parent.name != "held_out"}  # held_out/ is scored in test_benchmark.py
     assert on_disk == {c[0] for c in CASES}

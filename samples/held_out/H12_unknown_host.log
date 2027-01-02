@@ -1,0 +1,5 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-18 04:00:00.000 INFO [TaskManager] Mapping task mt_Pull_Parts started. Run ID: 77121
+2026-12-18 04:00:02.000 ERROR [RestV2Connector] java.net.UnknownHostException: parts.example.com
+2026-12-18 04:00:02.500 INFO [Stats] Source rows read: 0, Target rows written: 0, Rejected rows: 0
+2026-12-18 04:00:03.000 ERROR [TaskManager] Mapping task mt_Pull_Parts failed with status FAILED.

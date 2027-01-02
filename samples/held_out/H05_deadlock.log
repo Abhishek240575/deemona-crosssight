@@ -1,0 +1,10 @@
+# SYNTHETIC SAMPLE (held-out benchmark set). Not real Informatica output; names, hosts and IDs are made up.
+2026-12-16 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6014 : Initializing session [s_m_LEDGER] at [Tue Dec 15 01:10:00 2026].
+2026-12-16 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6686 : Folder: [DW_FIN]
+2026-12-16 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6685 : Workflow: [wf_LEDGER] Run Instance Name: [] Run Id: [5105]
+2026-12-16 01:10:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6101 : Mapping name: m_LEDGER.
+2026-12-16 01:13:00 : ERROR : (4410 | WRITER_1_*_1) : (IS | IS_TEST) : node03 : WRT_8229 : Database errors occurred: 
+ORA-00060: deadlock detected while waiting for resource
+
+Database driver error...
+2026-12-16 01:20:00 : INFO : (4410 | MAPPING) : (IS | IS_TEST) : node03 : TM_6020 : Session [s_m_LEDGER] completed with failure.
