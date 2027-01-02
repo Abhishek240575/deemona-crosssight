@@ -116,6 +116,28 @@ could not look at everything shows as incomplete, never as passed. No Claude cal
 - Only synthetic exports and logs have been tried. If a real PowerCenter export differs from the proposed file in ways that don't
   matter, the import check will refuse it, and the comparison needs adjusting. IDMC is not supported yet.
 
+## Approval and deployment
+
+A repaired mapping reaches a PowerCenter folder only with an approval of that exact file (`app/services/deployments.py`, migration `0022`,
+screens `/approvals` and `/deployments`). CrossSight has no connection to PowerCenter, so a person does the import by hand.
+
+1. **Ask.** Someone with `mappings:deploy` (Analyst, Operator, administrators) names the environment, repository and folder. No check may
+   have failed. Production also needs a passed import and test run outside production.
+2. **Approve.** Someone with `mappings:approve` (Change Approver, Analyst, administrators) approves the SHA-256 they see. For production
+   this can't be the person who asked or who had the repair made. High-risk repairs need two people there: a changed structure or
+   condition, a change that rests on general knowledge, or a validation with gaps.
+3. **Start.** For production, upload a fresh export of what is there now. It must equal the version that was repaired, so nobody's change
+   is overwritten, and it is kept as the backup. Then the approved file can be downloaded.
+4. **Confirm.** The deployment succeeds only with an export from that folder, made afterwards, that holds the approved mapping and is
+   marked valid. The log of a run can follow.
+5. **Go back.** `GET /api/v1/deployments/{id}/rollback-plan` gives the steps. A rollback is a deployment of the backup with an approval of
+   its own. Nothing is rolled back by itself.
+
+An approval ends when the stored file no longer matches its SHA-256 or a later validation fails. Database triggers enforce the order of
+states, the approvals and the second person, and keep approvals and the history unchangeable. The proposed file can also be downloaded
+from the repair, because it is needed for tests: CrossSight can't stop someone from importing it into production by hand. Use PowerCenter's
+own folder permissions for that. A tenant with one user can't deploy to production.
+
 ## Running investigations safely
 
 Investigations that people start are stored as jobs (`background_jobs`) before they run. If the server restarts half-way,

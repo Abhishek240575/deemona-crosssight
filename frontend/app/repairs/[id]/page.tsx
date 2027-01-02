@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { DeploymentRequest } from "@/components/Deployment";
 import { Decision, RepairBadge } from "@/components/Repair";
 import { api, Repair, RepairChange } from "@/lib/api";
 
@@ -67,7 +68,7 @@ export default function RepairPage() {
         {d.incident_id && <> for <Link href={`/incidents/${d.incident_id}`}>{d.incident_title}</Link></>}
       </p>
       {working && <div className="banner info">The repair is being worked on. With Claude this can take a minute or two. The page updates by itself.</div>}
-      {d.status === "proposed" && <div className="banner warn"><b>This is a proposal. Nobody has approved it.</b> Review each change, then see how far it has been checked and add your test results in the <Link href={`/validation/${d.id}`}>Validation Centre</Link>.</div>}
+      {d.status === "proposed" && <div className="banner warn"><b>This is a proposal.</b> Review each change, then see how far it has been checked and add your test results in the <Link href={`/validation/${d.id}`}>Validation Centre</Link>.</div>}
       {d.status === "needs_information" && (
         <div className="banner warn">
           <b>{d.reason}</b>
@@ -118,6 +119,7 @@ export default function RepairPage() {
           </p>
         )}
       </div>
+      {d.status === "proposed" && <DeploymentRequest repair={d} />}
       <div className="panel">
         <h2>Why</h2>
         {!d.model && d.status === "proposed" && <p>Every piece came from the mapping, another stored version or your answers, so Claude was not used.</p>}

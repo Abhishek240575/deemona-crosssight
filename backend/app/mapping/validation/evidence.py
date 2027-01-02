@@ -29,38 +29,55 @@ class Evidence:
     facts: dict[str, Any] = field(default_factory=dict)
 
 
-def _find(doc: Document, name: str) -> tuple[Mapping, dict[str, str]]:
+Target = tuple[str, str]  # repository, folder
+
+
+def _find(doc: Document, name: str, target: Target | None = None) -> tuple[Mapping, dict[str, str]]:
     adapter = PowerCenterAdapter(doc)
-    found = [(r, f, m) for r, f, fe in adapter.folders for m in fe.find("MAPPING") if m.attrs().get("NAME") == name]
+    found = [(r, f, m) for r, f, fe in adapter.folders for m in fe.find("MAPPING") if m.attrs().get("NAME") == name and target in (None, (r, f))]
     if len(found) != 1:
-        raise NotEvidence(f"The export has {len(found) or 'no'} mapping{'s' * (len(found) != 1)} called {name}.")
+        where = f" in folder {target[1]} of {target[0]}" if target else ""
+        raise NotEvidence(f"The export has {len(found) or 'no'} mapping{'s' * (len(found) > 1)} called {name}{where}.")
     r, f, el = found[0]
     return adapter.mapping(r, f, name), {"repository": r, "folder": f, "marked_valid": el.attrs().get("ISVALID", ""), "exported_at": doc.root.attrs().get("CREATION_DATE", "")}
 
 
-def _in_time(at: datetime, text: str, what: str, proposed_at: datetime, zone: ZoneInfo) -> None:
+def _in_time(at: datetime, text: str, what: str, since: datetime, zone: ZoneInfo, before: str = "the proposed file existed") -> None:
     clock = f"Times were read in the time zone {zone.key}. If the PowerCenter server uses another one, choose it and upload the file again."
-    if at < proposed_at - timedelta(minutes=1):
-        raise NotEvidence(f"The {what} at {text}, before the proposed file existed. {clock}")
+    if at < since - timedelta(minutes=1):
+        raise NotEvidence(f"The {what} at {text}, before {before}. {clock}")
     if at > datetime.now(timezone.utc) + timedelta(hours=1):
         raise NotEvidence(f"The {what} at {text}, which is in the future. {clock}")
 
 
-def imported(data: bytes, proposed: bytes, name: str, proposed_at: datetime, zone: ZoneInfo) -> Evidence:
-    """An export made by PowerCenter after the proposed file was imported: the same mapping, and PowerCenter's own mark."""
-    if data == proposed:
-        raise NotEvidence("This is the proposed file itself. Import it into PowerCenter, then export the mapping again and upload that export.")
+def _read(data: bytes, name: str, target: Target | None, since: datetime, zone: ZoneInfo, before: str) -> tuple[Mapping, dict[str, str]]:
+    """The mapping in an export that must have been made since a given moment."""
     doc = Document(data)
     doc.check_against(data, read_elements(data))
-    m, facts = _find(doc, name)
-    planned, before = _find(Document(proposed), name)
-    if facts["exported_at"] == before["exported_at"]:
-        raise NotEvidence("This export has the same creation date as the original, so it does not show that PowerCenter wrote it after the import.")
+    m, facts = _find(doc, name, target)
     try:
         made = datetime.strptime(facts["exported_at"], "%m/%d/%Y %H:%M:%S").replace(tzinfo=zone)
     except ValueError as exc:
-        raise NotEvidence("The export has no creation date that can be read, so it does not show that it was made after the import.") from exc
-    _in_time(made, facts["exported_at"], "export was made", proposed_at, zone)
+        raise NotEvidence("The export has no creation date that can be read, so it does not show when it was made.") from exc
+    _in_time(made, facts["exported_at"], "export was made", since, zone, before)
+    return m, facts
+
+
+def current(data: bytes, name: str, target: Target, expected: bytes | None, since: datetime, zone: ZoneInfo) -> tuple[dict[str, str], list[str]]:
+    """What the target holds now, before anything is imported, and where it is not the expected mapping."""
+    m, facts = _read(data, name, target, since, zone, "the deployment was approved")
+    return facts, differences(_find(Document(expected), name)[0], m) if expected is not None else []
+
+
+def imported(data: bytes, proposed: bytes, name: str, proposed_at: datetime, zone: ZoneInfo, target: Target | None = None,
+             before_text: str = "the proposed file existed") -> Evidence:
+    """An export made by PowerCenter after the proposed file was imported: the same mapping, and PowerCenter's own mark."""
+    if data == proposed:
+        raise NotEvidence("This is the proposed file itself. Import it into PowerCenter, then export the mapping again and upload that export.")
+    planned, before = _find(Document(proposed), name)
+    if Document(data).root.attrs().get("CREATION_DATE", "") == before["exported_at"]:
+        raise NotEvidence("This export has the same creation date as the original, so it does not show that PowerCenter wrote it after the import.")
+    m, facts = _read(data, name, target, proposed_at, zone, before_text)
     if off := differences(planned, m):
         raise NotEvidence(f"The mapping in this export is not the proposed one. It differs in {', '.join(off[:10])}. Import the proposed file without changes and export it again.")
     valid = facts["marked_valid"].upper()
@@ -86,7 +103,7 @@ def _rows(events) -> tuple[dict[str, int], list[str]]:
     return totals, lines
 
 
-def ran(text: str, name: str, proposed_at: datetime, zone: ZoneInfo) -> Evidence:
+def ran(text: str, name: str, proposed_at: datetime, zone: ZoneInfo, before_text: str = "the proposed file existed") -> Evidence:
     """The session log of a test run."""
     log = parse_log(text)
     if log.format in ("key_value", "plain_text"):
@@ -96,7 +113,7 @@ def ran(text: str, name: str, proposed_at: datetime, zone: ZoneInfo) -> Evidence
     started = parse_log_time(log.facts.get("first_timestamp"), zone)
     if started is None:
         raise NotEvidence("The log does not show when the run started.")
-    _in_time(started, log.facts["first_timestamp"], "run started", proposed_at, zone)
+    _in_time(started, log.facts["first_timestamp"], "run started", proposed_at, zone, before_text)
     status = log.facts.get("run_status")
     if status not in ("succeeded", "failed", "errors_logged"):
         raise NotEvidence("The log does not say how the run ended. Upload the complete session log.")

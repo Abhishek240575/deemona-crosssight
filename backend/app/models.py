@@ -933,3 +933,77 @@ class MappingValidationResult(Base):
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DeploymentJob(Base):
+    """One request to bring a repaired mapping (or, as a rollback, the backup) into one PowerCenter folder.
+    CrossSight does not import anything itself. Database triggers hold the order of states, the approvals
+    and the file fixed; see migration 0022."""
+
+    __tablename__ = "deployment_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    kind: Mapped[str] = mapped_column(String(10))  # repair | rollback
+    repair_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    rollback_of: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    environment_kind: Mapped[str] = mapped_column(String(20))  # production | non_production
+    environment: Mapped[str] = mapped_column(String(200))
+    repository: Mapped[str] = mapped_column(String(300))
+    folder: Mapped[str] = mapped_column(String(300))
+    file_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    sha256: Mapped[str] = mapped_column(String(64))
+    high_risk: Mapped[bool] = mapped_column(Boolean)
+    risks: Mapped[list] = mapped_column(JsonType, default=list)
+    approvals_needed: Mapped[int] = mapped_column(Integer)
+    impact: Mapped[dict] = mapped_column(JsonType, default=dict)
+    comment: Mapped[str] = mapped_column(Text, default="")
+    author_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # who had the repair made
+    requested_by_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    requested_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    # awaiting_approval | approved | released | succeeded | failed | rejected | cancelled | invalidated
+    status: Mapped[str] = mapped_column(String(20))
+    status_reason: Mapped[str] = mapped_column(Text, default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    backup_file_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # what the target held before
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result_file_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)  # the export made after the import
+    result: Mapped[dict] = mapped_column(JsonType, default=dict)
+    execution: Mapped[dict] = mapped_column(JsonType, default=dict)  # the newest run after the import
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DeploymentApproval(Base):
+    """One person's decision on exactly one file and environment. Never changed."""
+
+    __tablename__ = "deployment_approvals"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    deployment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    decision: Mapped[str] = mapped_column(String(10))  # approved | rejected
+    sha256: Mapped[str] = mapped_column(String(64))
+    environment: Mapped[str] = mapped_column(String(200))
+    comment: Mapped[str] = mapped_column(Text)
+    validation: Mapped[dict] = mapped_column(JsonType, default=dict)  # level -> status at the time of the decision
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    user_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DeploymentAudit(Base):
+    """Everything that happened to a deployment. Never changed."""
+
+    __tablename__ = "deployment_audit"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    deployment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    event: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(20))
+    details: Mapped[dict] = mapped_column(JsonType, default=dict)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    user_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

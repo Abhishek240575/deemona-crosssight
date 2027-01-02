@@ -43,6 +43,8 @@ class Perm(StrEnum):
     MAPPINGS_READ = "mappings:read"  # browse mappings and download the stored exports
     MAPPINGS_UPLOAD = "mappings:upload"  # store a mapping export as a new version
     MAPPINGS_REPAIR = "mappings:repair"  # have a repair proposed (costs money); never deploys anything
+    MAPPINGS_DEPLOY = "mappings:deploy"  # request a deployment, take the approved file, record what PowerCenter gave back
+    MAPPINGS_APPROVE = "mappings:approve"  # approve or reject a deployment that someone else asked for
     ASSISTANT_USE = "assistant:use"  # ask the AI Assistant about the tenant's incidents (costs money)
     SLA_MANAGE = "sla:manage"  # configure pipeline SLAs, owners and escalation rules
     INGESTION_MANAGE = "ingestion:manage"  # create and revoke ETL ingestion tokens, retry ingestion jobs
@@ -61,7 +63,7 @@ PERMISSIONS: dict[Role, frozenset[Perm]] = {
         {
             Perm.INCIDENTS_READ, Perm.INCIDENTS_CREATE, Perm.INCIDENTS_ANALYZE, Perm.INCIDENTS_RESOLVE,
             Perm.CONNECTORS_READ, Perm.CONNECTORS_USE, Perm.CONNECTORS_MANAGE, Perm.SLA_MANAGE,
-            Perm.MAPPINGS_READ, Perm.MAPPINGS_UPLOAD, Perm.MAPPINGS_REPAIR,
+            Perm.MAPPINGS_READ, Perm.MAPPINGS_UPLOAD, Perm.MAPPINGS_REPAIR, Perm.MAPPINGS_DEPLOY, Perm.MAPPINGS_APPROVE,
             Perm.REMEDIATION_PROPOSE, Perm.REMEDIATION_APPROVE, Perm.ASSISTANT_USE,
         }
     ),
@@ -69,13 +71,13 @@ PERMISSIONS: dict[Role, frozenset[Perm]] = {
         {
             Perm.INCIDENTS_READ, Perm.INCIDENTS_CREATE, Perm.INCIDENTS_ANALYZE, Perm.INCIDENTS_RESOLVE,
             Perm.CONNECTORS_READ, Perm.CONNECTORS_USE, Perm.REMEDIATION_PROPOSE, Perm.ASSISTANT_USE,
-            Perm.MAPPINGS_READ, Perm.MAPPINGS_UPLOAD, Perm.MAPPINGS_REPAIR,
+            Perm.MAPPINGS_READ, Perm.MAPPINGS_UPLOAD, Perm.MAPPINGS_REPAIR, Perm.MAPPINGS_DEPLOY,
         }
     ),
     # Decides on changes other people propose; cannot propose, create or configure anything.
     Role.APPROVER: frozenset(
         {Perm.INCIDENTS_READ, Perm.CONNECTORS_READ, Perm.REMEDIATION_APPROVE, Perm.AUDIT_READ, Perm.ASSISTANT_USE,
-         Perm.MAPPINGS_READ}
+         Perm.MAPPINGS_READ, Perm.MAPPINGS_APPROVE}
     ),
     Role.AUDITOR: frozenset(
         {Perm.INCIDENTS_READ, Perm.CONNECTORS_READ, Perm.USERS_READ, Perm.AUDIT_READ, Perm.USAGE_READ,

@@ -167,7 +167,7 @@ export default function ValidationDetail() {
       {err && <div className="banner err">{err}</div>}
       {!r.proposed ? <div className="banner info">This repair has no proposed file, so there is nothing to validate.</div> : (
         <>
-          <div className={`banner ${color}`}><b>{v.summary}</b> {v.state === "validated" && "It still needs approval."}</div>
+          <div className={`banner ${color}`}><b>{v.summary}</b> {v.state === "validated" && <>Deploying it still <Link href={`/repairs/${r.id}`}>needs approval</Link>.</>}</div>
           <div className="panel">
             <div className="row"><h2 style={{ margin: 0 }}>Results</h2>{may && <button type="button" className="secondary" disabled={busy} onClick={run}>{busy ? "Checking…" : "Run CrossSight's checks again"}</button>}</div>
             <p className="muted">Structure, expressions, metadata and regression are checked by CrossSight&apos;s own code. The import and the test run are only judged from files you bring back from PowerCenter.</p>
