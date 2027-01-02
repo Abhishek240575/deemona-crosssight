@@ -13,7 +13,7 @@ export const VERDICT_TEXT: Record<FeedbackVerdict, string> = {
 };
 
 const VERDICT_BADGE: Record<FeedbackVerdict, string> = {
-  worked: "ev-confirmed",
+  worked: "cause-confirmed",
   partly_right: "sev-medium",
   wrong: "sev-high",
   not_helpful: "sev-high",
@@ -55,7 +55,8 @@ export function FeedbackPanel({ incident, analysis, onChange }: {
 
   return (
     <div className="panel">
-      <h2>Did this fix work?</h2>
+      <h2>Feedback on this analysis</h2>
+      <p className="muted" style={{ marginTop: 0 }}>Wrong or only partly right? Say why, and CrossSight investigates again with that in mind.</p>
       {analysis.feedback.length > 0 && (
         <ul style={{ margin: "0 0 8px" }}>
           {analysis.feedback.map((f) => (

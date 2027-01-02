@@ -14,8 +14,9 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..models import Analysis, Incident, RemediationAction
-from ..services import patterns, remediation
+from ..services import patterns, rca, remediation
 from ..services import sla as sla_service
+from ..services.rca import LOG_SUPPORT
 from ..services.pricing import estimate_usd, price_table
 from .model import Report, Section, Table
 
@@ -285,6 +286,18 @@ def _prevention_section(db: Session, p: Params, inc: Incident, r: dict[str, Any]
     return Section(heading="Prevention recommendations", paragraphs=paras, figures=figs)
 
 
+FIX_STATE = {"recommended": "recommended, not applied or verified", "verified": "applied and verified to work",
+             "partly_worked": "applied, partly worked", "did_not_work": "applied, did not work",
+             "applied_not_verified": "applied, result not verified", "not_used": "not used; another solution was applied"}
+
+
+def _check_result(check: dict[str, Any]) -> str:
+    r = check["result"]
+    if not r:
+        return "not done"
+    return f"{_label(r['outcome'])} ({r['user_email'] or 'engineer'})" + (f": {r['finding']}" if r["finding"] else "")
+
+
 def investigation(db: Session, p: Params) -> Report:
     inc = db.get(Incident, p.incident_id) if p.incident_id else None
     if inc is None or inc.tenant_id != p.tenant_id:
@@ -292,6 +305,7 @@ def investigation(db: Session, p: Params) -> Report:
     latest = db.query(Analysis).filter(Analysis.incident_id == inc.id).order_by(Analysis.created_at.desc()).first()
     r = (latest.result if latest and latest.status == "succeeded" else None) or {}
     ev = sla_service.evaluate_incident(db, p.tenant_id, inc.id)
+    view = rca.build(db, inc)
     actions = (db.query(RemediationAction).filter(RemediationAction.incident_id == inc.id)
                .order_by(RemediationAction.created_at).all())
 
@@ -324,15 +338,26 @@ def investigation(db: Session, p: Params) -> Report:
                           empty="No evidence lines were selected.")],
         ),
     ]
+    found = view["evidence"]
+    sections.append(Section(
+        heading="Evidence: what the log proves",
+        figures=[("Evidence quality", found["quality"])],
+        paragraphs=[found["quality_reason"]] + [f"Not shown by the log: {g}" for g in found["not_established"]],
+        tables=[Table(columns=["Observation", "Evidence"], rows=[[o["statement"], ", ".join(o["evidence_ids"])] for o in found["observations"]],
+                      empty="No observation beyond the quoted error.")],
+    ))
     if r:
         rc = r.get("root_cause", {})
+        cause = view["inference"] or {}
         sections += [
             Section(
                 heading="Root cause",
-                figures=[("Evidence status", _label(rc.get("evidence_status"))), ("Severity", r.get("severity", "")),
+                figures=[("Evidence status", _label(LOG_SUPPORT.get(rc.get("evidence_status"), ""))),
+                         ("Verification", _label(cause.get("state")) if cause.get("state") in ("confirmed", "refuted", "partly_right") else "not verified"),
+                         ("Technical severity", r.get("severity", "")),
                          ("Category", _label(r.get("category"))), ("Model", latest.model),
                          ("Analysed", p.local(latest.created_at))],
-                paragraphs=[rc.get("statement", "")],
+                paragraphs=[rc.get("statement", "")] + ([cause["state_reason"]] if cause.get("state_reason") else []),
                 tables=[Table(title="Reasoning", columns=["Basis", "Statement", "Evidence"],
                               rows=[[_label(x.get("basis")), x.get("statement", ""), ", ".join(x.get("evidence_ids", []))]
                                     for x in rc.get("reasoning", [])])],
@@ -346,12 +371,13 @@ def investigation(db: Session, p: Params) -> Report:
             ),
             Section(
                 heading="Verification checks",
-                tables=[Table(columns=["Check", "How", "Expected if confirmed"],
-                              rows=[[v.get("check", ""), v.get("how", ""), v.get("expected_if_confirmed", "")]
-                                    for v in r.get("verification_checks", [])], empty="None.")],
+                tables=[Table(columns=["Check", "How", "Expected if confirmed", "Result"],
+                              rows=[[v["check"], v["how"], v["expected_if_confirmed"], _check_result(v)]
+                                    for v in view["validation"]["checks"]], empty="None.")],
             ),
             Section(
                 heading="Recommended remediation",
+                figures=[("Status", FIX_STATE[view["fix"]["state"]])],
                 tables=[Table(columns=["Step", "Risk", "Needs approval"],
                               rows=[[s.get("step", ""), s.get("risk", ""), "yes" if s.get("requires_approval") else "no"]
                                     for s in r.get("remediation", [])], empty="None.")],
@@ -361,10 +387,19 @@ def investigation(db: Session, p: Params) -> Report:
             sections.append(Section(heading="Missing information", paragraphs=list(r["missing_information"])))
     else:
         sections.append(Section(heading="Root cause", notice=(
-            "No completed investigation: " + (inc.analysis_error or "the incident has not been analysed yet."))))
+            "No completed investigation: " + (inc.analysis_error or "the incident has not been analysed yet.")),
+            paragraphs=[f"CrossSight's rule for this error suggests, not verified: {view['inference']['statement']}"] if view["inference"] else []))
     res_figs = [("Resolved", p.local(inc.resolved_at))] if inc.resolved_at else []
     if inc.recovered_at:
         res_figs.append(("Data delivered again", p.local(inc.recovered_at)))
+    done = view["resolution"]
+    compared = [Table(title="Suggested and actual", columns=["", "CrossSight suggested", "Engineer recorded", "Result"], rows=[
+        ["Root cause", done["suggested_root_cause"] or "none", done["confirmed_root_cause"],
+         f"{'verified' if done['cause_verified'] else 'believed, not verified'}; suggestion {_label(done['cause_match'])}"],
+        ["Solution", "; ".join(done["recommended_solution"]) or "none", done["applied_solution"],
+         f"{_label(done['outcome'])}. {done['outcome_evidence']}".strip()]])] if done else []
+    if done and done["minutes_to_resolve"] is not None:
+        res_figs.append(("Time to resolve", _hours(done["minutes_to_resolve"] / 60)))
     sections.append(Section(
         heading="Resolution",
         paragraphs=[inc.resolution_notes or "Not resolved yet."],
@@ -372,7 +407,7 @@ def investigation(db: Session, p: Params) -> Report:
         tables=[Table(title="Remediation actions", columns=["Action", "Status", "Requested by", "Decided by", "Executed", "Verified"],
                       rows=[[remediation.LABELS.get(a.action_type, a.action_type), _label(a.status), a.requested_by_email or "",
                              a.decided_by_email or "", p.local(a.executed_at), p.local(a.verified_at)] for a in actions],
-                      empty="No remediation actions were proposed.")],
+                      empty="No remediation actions were proposed."), *compared],
     ))
     sections.append(_prevention_section(db, p, inc, r))
     notes = ["Quoted errors, the evidence timeline, run facts and the timeline come from the log and from CrossSight's "
@@ -625,7 +660,7 @@ def root_cause_analysis(db: Session, p: Params) -> Report:
     sections = [
         Section(heading="Summary", figures=[
             ("Incidents", str(total)), ("With a completed investigation", str(len(latest))),
-            ("Root cause confirmed by the log", f"{sum(1 for r in latest if r['ev'] == 'confirmed')}"),
+            ("Root cause stated by the log", f"{sum(1 for r in latest if r['ev'] == 'confirmed')}"),
             ("Insufficient evidence", f"{sum(1 for r in latest if r['ev'] == 'insufficient_evidence')}")]),
         Section(heading="Root cause categories by evidence status", tables=[Table(
             columns=["Category", "Total", *[_label(s) for s in statuses]],

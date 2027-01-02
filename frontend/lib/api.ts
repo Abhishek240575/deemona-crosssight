@@ -14,9 +14,79 @@ export type EvidenceEvent = {
   thread: string | null;
   message: string;
   external_codes: string[];
+  kind: "log" | "transcribed" | "note";
 };
 
 export type EvidenceStatus = "confirmed" | "probable" | "possible" | "insufficient_evidence";
+
+/** The stored "confirmed" means the log states the cause; nobody has checked it, so it is not called confirmed. */
+export const evidenceLabel = (s: string | null | undefined) => (s === "confirmed" ? "stated by the log" : label(s));
+
+export type CauseState = "stated_by_log" | "probable" | "possible" | "insufficient_evidence" | "confirmed" | "partly_right" | "refuted";
+export type ValidationOutcome = "confirmed" | "refuted" | "inconclusive";
+
+export type RcaCheck = {
+  key: string; kind: "test" | "collect"; applies_to: number; check: string; how: string; expected_if_confirmed: string;
+  source: "rule" | "analysis"; alternative?: string | null;
+  result: { outcome: ValidationOutcome; finding: string; user_email: string | null; created_at: string; counts: boolean } | null;
+};
+
+export type ResolutionRecord = {
+  id: string; analysis_id: string | null; user_email: string | null;
+  suggested_root_cause: string | null; suggested_evidence_status: EvidenceStatus | null; recommended_solution: string[];
+  confirmed_root_cause: string; cause_verified: boolean; cause_match: "correct" | "partly_correct" | "incorrect" | "no_suggestion";
+  applied_solution: string; solution_match: "as_recommended" | "modified" | "different" | "no_suggestion";
+  outcome: "worked" | "partly_worked" | "did_not_work" | "not_verified"; outcome_evidence: string;
+  minutes_to_resolve: number | null; minutes_source: "engineer" | "logged_to_now" | null; created_at: string;
+};
+
+export type ResolutionBody = {
+  confirmed_root_cause: string; cause_verified: boolean; cause_match: "correct" | "partly_correct" | "incorrect" | null;
+  applied_solution: string; solution_match: "as_recommended" | "modified" | "different" | null;
+  outcome: ResolutionRecord["outcome"]; outcome_evidence: string; minutes_to_resolve: number | null;
+};
+
+export type Rca = {
+  incident_id: string; analysis_id: string | null; attempt: number | null; generated_by: "analysis" | "rules" | "none";
+  evidence: {
+    quality: "strong" | "moderate" | "weak"; quality_reason: string; source_type: "log" | "transcription" | "screenshot_transcription";
+    observations: { statement: string; evidence_ids: string[]; source: "rule" | "analysis" }[];
+    extracted: { error_codes: string[]; files: string[]; parameters: string[]; expressions: string[]; os_errors: string[] };
+    unverified_fields: string[]; notes: { evidence_id: string; message: string; line_start: number }[]; not_established: string[];
+  };
+  inference: {
+    source: "analysis" | "rule"; statement: string; evidence_ids: string[]; state: CauseState; state_reason: string;
+    alternatives: { title: string; explanation: string; evidence_strength: string | null }[];
+  } | null;
+  validation: {
+    checks: RcaCheck[]; earlier_results: { check: string; outcome: ValidationOutcome; finding: string }[];
+    missing_information: string[]; done: number; total: number; required: boolean;
+  };
+  fix: {
+    state: "recommended" | "applied_not_verified" | "verified" | "partly_worked" | "did_not_work" | "not_used";
+    steps: { step: string; risk: "low" | "medium" | "high" | null; requires_approval: boolean; after_validation?: boolean }[];
+    prevention: string[]; checklist: string[]; on_hold: boolean;
+  };
+  mapping_repair: { type: string; rationale: string; evidence_ids: string[] } | null;
+  impact: {
+    technical: { severity: string | null; reason: string | null };
+    business: { assessed: boolean; reason?: string; sla_status?: string; criticality?: string; business_service?: string };
+  };
+  related: { incident_id: string; note: string }[];
+  resolution: ResolutionRecord | null;
+  earlier_resolutions: ResolutionRecord[];
+};
+
+export type KnowledgeBase = {
+  entries: (Omit<ResolutionRecord, "id" | "analysis_id"> & {
+    incident_id: string; title: string; platform: string; category: string; primary_error_code: string | null; seen_since: number;
+  })[];
+  stats: {
+    recorded: number; causes_verified: number; causes_judged: number; causes_correct: number; causes_partly: number;
+    fixes_judged: number; fixes_worked: number; not_verified: number; median_minutes: number | null;
+  };
+  accuracy_by_status: { status: CauseState; judged: number; correct: number }[];
+};
 
 export type Alternative = {
   title: string;
@@ -47,6 +117,7 @@ export type RootCauseAnalysis = {
   similar_incident_notes: string;
   human_review: { required: boolean; reasons: string[] };
   feedback_review?: string;
+  business_summary?: string;
   mapping_design?: {
     applies: boolean;
     field_changes: {
@@ -161,6 +232,10 @@ export type SimilarIncident = {
   created_at: string;
   similarity: number;
   exact_match: boolean;
+  confirmed_root_cause: string | null;
+  cause_verified: boolean;
+  applied_solution: string | null;
+  outcome: ResolutionRecord["outcome"] | null;
 };
 
 export type IncidentDetail = IncidentSummary & {
@@ -856,6 +931,12 @@ export const api = {
     request<IncidentDetail>(`/api/incidents/paste`, json(body)),
   reanalyze: (id: string) => request<IncidentDetail>(`/api/incidents/${id}/analyze`, { method: "POST" }),
   resolve: (id: string, notes: string) => request<IncidentDetail>(`/api/incidents/${id}/resolve`, json({ notes })),
+  rca: (id: string) => request<Rca>(`/api/incidents/${id}/rca`),
+  recordValidation: (id: string, body: { check_key: string; outcome: ValidationOutcome; finding: string }) =>
+    request<Rca>(`/api/incidents/${id}/validations`, json(body)),
+  recordResolution: (id: string, body: ResolutionBody) => request<Rca>(`/api/incidents/${id}/resolution`, json(body)),
+  knowledgeBase: (q: string, outcome: string) =>
+    request<KnowledgeBase>(`/api/knowledge-base?${new URLSearchParams({ ...(q && { q }), ...(outcome && { outcome }) })}`),
   mappingDesign: (id: string) => request<MappingDesign>(`/api/incidents/${id}/mapping-design`),
   uploadMappingDefinition: (id: string, form: FormData) =>
     request<MappingDesign>(`/api/incidents/${id}/mapping-definition`, { method: "POST", body: form }),

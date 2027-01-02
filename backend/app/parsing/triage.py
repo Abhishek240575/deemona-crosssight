@@ -24,9 +24,10 @@ def is_summary(event: LogEvent) -> bool:
 
 
 def select_primary_error(parsed: ParsedLog) -> LogEvent | None:
-    errors = [e for e in parsed.events if e.severity.rank >= Severity.ERROR.rank]
+    events = [e for e in parsed.events if e.kind != "note"]  # a note is a comment, never the error
+    errors = [e for e in events if e.severity.rank >= Severity.ERROR.rank]
     if not errors:
-        errors = [e for e in parsed.events if e.severity is Severity.WARNING]
+        errors = [e for e in events if e.severity is Severity.WARNING]
     if not errors:
         return None
     # An error carrying a database/HTTP/JVM code is the most specific evidence there is, even
@@ -83,8 +84,9 @@ _CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [
         r"unable to connect|failed to connect|login timeout|establishing a connection|communication link failure|SQLSTATE-08\d{3}|Msg 53\b|"
         r"network adapter could not establish)",
         re.IGNORECASE)),
+    ("transformation_logic", re.compile(r"(Expression Fatal Error|\bTE_7002\b)", re.IGNORECASE)),
     ("configuration_or_parameter", re.compile(
-        r"(parameter file|\$\$\w+|mapping parameter|undefined (?:parameter|variable)|invalid (?:connection|configuration)|"
+        r"(parameter file|reject ?file|\.bad\b|\$\$\w+|mapping parameter|undefined (?:parameter|variable)|invalid (?:connection|configuration)|"
         r"connection .* (?:not found|does not exist)|missing (?:property|parameter))",
         re.IGNORECASE)),
     ("file_not_found", re.compile(
@@ -154,6 +156,15 @@ def normalize_message(message: str, max_lines: int = 3) -> str:
     return _SPACES.sub(" ", text).strip().lower()
 
 
+_REJECT_FILE = re.compile(r"[^\s\[\]'\"<>|=,;()]+\.bad\b", re.IGNORECASE)
+
+
+def reject_file(text: str) -> str | None:
+    """The reject (.bad) file named in a message, exactly as written there."""
+    m = _REJECT_FILE.search(text)
+    return m.group(0) if m else None
+
+
 @dataclass
 class Fingerprint:
     key: str
@@ -164,6 +175,11 @@ def fingerprint(platform: str, primary: LogEvent | None) -> Fingerprint | None:
     if primary is None:
         return None
     normalized = normalize_message(primary.message)
+    # The failing reject file is stripped with the other paths and bracketed values above, but two
+    # different reject files are two different failures of the same kind.
+    reject = reject_file(primary.message)
+    if reject:
+        normalized = f"{normalized} reject-file:{reject.rsplit('/', 1)[-1].rsplit(chr(92), 1)[-1].lower()}"
     basis = "|".join([platform, primary.code or "-", ",".join(sorted(primary.external_codes)), normalized])
     return Fingerprint(key=hashlib.sha256(basis.encode()).hexdigest()[:20], normalized_error=normalized)
 
@@ -176,6 +192,8 @@ def select_evidence(parsed: ParsedLog, primary: LogEvent | None, context: int, l
     events of surrounding context. Order is preserved. If there are more than `limit`, keep the
     primary error's neighbourhood and the earliest/latest problems; the caller records the cut."""
     events = parsed.events
+    if parsed.format == "key_value" and len(events) <= limit:
+        return list(events)  # a transcription is short, and every line says what was or wasn't readable
     keep: set[int] = set()
     for i, e in enumerate(events):
         if e.is_problem or e is primary:

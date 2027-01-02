@@ -12,6 +12,14 @@ from app.parsing.triage import preliminary_category, select_primary_error
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 
 CASES = [
+    ("benchmark/CS-001_wrt_8004_reject_file.log", Platform.IICS, "key_value", 18, "WRT_8004", [],
+     "configuration_or_parameter", {"task": "mt_Load_Target_Output", "run_id": "90011", "run_status": "failed", "rows_written": "0"}),
+    ("benchmark/CS-002_wrt_8004_reject_file.log", Platform.IICS, "key_value", 18, "WRT_8004", [],
+     "configuration_or_parameter", {"task": "mt_Load_Asf_Curr_History", "run_id": "90012"}),
+    ("benchmark/CS-003_parameter_file_missing.log", Platform.IICS, "iics_session", 4, "VAR_27085", [],
+     "configuration_or_parameter", {"session": "mt_SAP_HR_Employee"}),
+    ("benchmark/CS-004_te_7002_date_conversion.log", Platform.IICS, "iics_session", 4, "TE_7002", [],
+     "transformation_logic", {"session": "mt_Source_Pull_Window"}),
     # file, platform, layout, primary line, primary code, external codes, category, facts subset
     ("iics/01_mapping_task_parameter_file_missing.log", Platform.IICS, "iics_session", 8, "VAR_27085", [],
      "configuration_or_parameter", {"session": "mt_Load_Orders_Daily", "runtime_environment": "RE_PROD_EAST", "run_status": "failed"}),

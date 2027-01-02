@@ -4,7 +4,7 @@ Delivery settings) what an automatic investigation found, evidence first:
     [CrossSight] s_m_LOAD_DIM_CUSTOMER failed: ORA-00001 database constraint
     Pipeline: wf_DAILY_CUSTOMER_LOAD / s_m_LOAD_DIM_CUSTOMER (powercenter, PROD)
     Log line 11: ORA-00001: unique constraint (DW.PK_DIM_CUSTOMER) violated
-    Root cause (confirmed by the log): Rows inserted into DIM_CUSTOMER duplicate ...
+    Root cause (stated by the log): Rows inserted into DIM_CUSTOMER duplicate ...
     First step: Deduplicate in the mapping (risk medium, needs approval)
     Severity: high
     <link>
@@ -37,7 +37,7 @@ STATUS_LINE = {
     "budget_exhausted": "Not investigated: this month's automatic-analysis budget is used up",
 }
 EVIDENCE_LABEL = {
-    "confirmed": "confirmed by the log",
+    "confirmed": "stated by the log",
     "probable": "probable",
     "possible": "possible",
     "insufficient_evidence": "the log does not show it",

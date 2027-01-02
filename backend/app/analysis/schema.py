@@ -39,6 +39,11 @@ class PrimaryError(BaseModel):
     evidence_ids: list[str] = Field(description="Evidence ids (E-numbers) of the log record(s) containing this error, the root error first")
 
 
+class Observation(BaseModel):
+    statement: str = Field(description="One thing the cited records show, in plain words. No cause, no 'likely', nothing that needs product knowledge to conclude")
+    evidence_ids: list[str] = Field(description="The records that show it; at least one")
+
+
 class Consequence(BaseModel):
     evidence_ids: list[str] = Field(description="Evidence ids of later errors/warnings that follow from the primary error")
     explanation: str = Field(description="One sentence: why this is a consequence, not a separate cause")
@@ -55,7 +60,7 @@ class ReasoningStep(BaseModel):
 class RootCause(BaseModel):
     statement: str = Field(description="The root cause in one or two plain sentences. If the log cannot settle it, say what the log does establish and what is still unknown")
     evidence_status: EvidenceStatus = Field(
-        description="confirmed: the log states the cause directly; probable: the log strongly points to it but one step relies on general knowledge; possible: consistent with the log but other causes fit equally; insufficient_evidence: the log does not show the cause"
+        description="How far the log alone supports the statement; it is never a verdict that someone checked it. confirmed: the log states the cause directly; probable: the log strongly points to it but one step relies on general knowledge; possible: consistent with the log but other causes fit equally; insufficient_evidence: the log does not show the cause"
     )
     evidence_ids: list[str]
     reasoning: list[ReasoningStep] = Field(description="The chain from the log to the conclusion, log-based steps first")
@@ -80,6 +85,7 @@ class RemediationStep(BaseModel):
     step: str
     risk: Literal["low", "medium", "high"]
     requires_approval: bool = Field(description="True if the step changes data, schema, configuration or reruns production jobs")
+    after_validation: bool = Field(default=False, description="True when the step is only right if the root cause is confirmed by a verification check first, or depends on a value the log does not show")
 
 
 class FieldChange(BaseModel):
@@ -120,6 +126,18 @@ class MigrationAdvice(BaseModel):
     notes: str = Field(description="Anything else about the migration; empty string if none")
 
 
+RepairType = Literal[
+    "expression_repair", "transformation_repair", "mapping_reconstruction", "parameter_correction",
+    "connection_correction", "runtime_configuration_correction", "infrastructure_correction", "no_mapping_change",
+]
+
+
+class MappingRepair(BaseModel):
+    type: RepairType = Field(description="What has to change. Use a mapping repair only when the log or the mapping definition points at the mapping; an infrastructure, connection, parameter or runtime problem never needs one")
+    rationale: str = Field(description="One or two sentences")
+    evidence_ids: list[str]
+
+
 class HumanReview(BaseModel):
     required: bool
     reasons: list[str]
@@ -127,10 +145,12 @@ class HumanReview(BaseModel):
 
 class RootCauseAnalysis(BaseModel):
     summary: str = Field(description="Two or three sentences: what failed (object names from the log), the established or most likely cause, and the impact")
-    severity: Severity
+    business_summary: str = Field(default="", description="The failure in one or two sentences for someone who doesn't know Informatica: what did not run or load. Do not state business impact, lateness, cost or who is affected: the log does not show them")
+    severity: Severity = Field(description="Technical severity of the failure only. Business impact is measured separately from the pipeline's SLA")
     severity_rationale: str
     category: Category
     primary_error: PrimaryError
+    observations: list[Observation] = Field(default_factory=list, description="Confirmed observations: what the log proves, each with its records")
     consequences: list[Consequence] = Field(description="Later errors that are effects of the primary error; empty if none")
     root_cause: RootCause
     alternatives: list[Alternative] = Field(description="Only causes the log cannot rule out. Empty when the root cause is confirmed by the log")
@@ -140,6 +160,7 @@ class RootCauseAnalysis(BaseModel):
     missing_information: list[str] = Field(description="Information not present in the log that would change or confirm the conclusion")
     similar_incident_notes: str = Field(description="How the supplied similar past incidents relate to this one; empty string if none were supplied or none are relevant")
     human_review: HumanReview
+    mapping_repair: MappingRepair | None = Field(default=None, description="Which kind of correction the incident calls for")
     mapping_design: MappingDesign = Field(
         default_factory=lambda: MappingDesign(applies=False, field_changes=[], notes=""),
         description="Correct mapping design (datatypes, precision, scale, lengths, conversions) for the failing mapping or target, built on <mapping_design_findings> and <mapping_definition> when supplied",

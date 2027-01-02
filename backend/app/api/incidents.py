@@ -20,8 +20,10 @@ from ..schemas import (
     IncidentSummary,
     LogLines,
     PasteIn,
+    ResolutionIn,
     ResolveIn,
     SimilarOut,
+    ValidationIn,
 )
 from ..services.incidents import (
     REJECTING_VERDICTS,
@@ -32,7 +34,7 @@ from ..services.incidents import (
     resolve_incident,
 )
 from ..mapping.powercenter_xml import MappingParseError, parse_export
-from ..services import mapping_design
+from ..services import mapping_design, rca
 from ..services.similarity import find_similar, recurrence_count
 from ..security import audit
 from ..security.deps import AuthContext, require
@@ -341,6 +343,46 @@ def delete_mapping_definition(incident_id: uuid.UUID, ctx: AuthContext = Depends
     db.commit()
     db.refresh(incident)
     return _design(incident)
+
+
+@router.get("/{incident_id}/rca")
+def get_rca(incident_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.INCIDENTS_READ)), db: Session = Depends(get_db)):
+    """Evidence, inference and validation kept apart (app/services/rca.py). No Claude call; for
+    failures CrossSight has a rule for, it also works before or without an investigation."""
+    return rca.build(db, _get(db, incident_id, ctx))
+
+
+@router.post("/{incident_id}/validations", status_code=201)
+def record_validation(incident_id: uuid.UUID, body: ValidationIn, ctx: AuthContext = Depends(require(Perm.INCIDENTS_RESOLVE)),
+                      db: Session = Depends(get_db)):
+    """Record what an engineer found when running one of the checks listed in the RCA."""
+    incident = _get(db, incident_id, ctx)
+    if incident.status == "analyzing":
+        raise HTTPException(409, "An analysis is running and may change the checks. Record the result when it has finished.")
+    row = rca.record_validation(db, incident, check_key=body.check_key, outcome=body.outcome, finding=body.finding,
+                                user_id=ctx.user.id, user_email=ctx.user.email)
+    if row is None:
+        raise HTTPException(404, "That check is not part of this incident's current investigation. Reload the page.")
+    audit.record(db, ctx, "incident.validation", target_type="incident", target_id=incident.id,
+                 details={"check": row.check_text[:300], "outcome": row.outcome})
+    db.commit()
+    return rca.build(db, incident)
+
+
+@router.post("/{incident_id}/resolution", status_code=201)
+def record_resolution(incident_id: uuid.UUID, body: ResolutionIn, ctx: AuthContext = Depends(require(Perm.INCIDENTS_RESOLVE)),
+                      db: Session = Depends(get_db)):
+    """Record the actual cause and fix next to what CrossSight suggested. Resolves the incident
+    unless the fix did not work, in which case the incident stays (or goes back to) open."""
+    incident = _get(db, incident_id, ctx)
+    if incident.status == "analyzing":
+        raise HTTPException(409, "An analysis is running. Record the resolution when it has finished.")
+    row = rca.record_resolution(db, incident, **body.model_dump(), user_id=ctx.user.id, user_email=ctx.user.email)
+    audit.record(db, ctx, "incident.resolution", target_type="incident", target_id=incident.id,
+                 details={"cause_verified": row.cause_verified, "cause_match": row.cause_match, "solution_match": row.solution_match,
+                          "outcome": row.outcome, "minutes_to_resolve": row.minutes_to_resolve})
+    db.commit()
+    return rca.build(db, incident)
 
 
 @router.post("/{incident_id}/resolve", response_model=IncidentDetail)

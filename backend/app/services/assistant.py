@@ -149,7 +149,7 @@ _SELECT = f"""
            i.resolved_at, i.failed_at, i.occurred_at, i.created_at, i.fingerprint,
            la.result->>'summary' AS analysis_summary,
            la.result->'root_cause'->>'statement' AS root_cause,
-           la.result->'root_cause'->>'evidence_status' AS evidence_status,
+           REPLACE(la.result->'root_cause'->>'evidence_status', 'confirmed', 'stated by the log, not verified') AS evidence_status,
            (SELECT count(*) FROM unnest(CAST(:toks AS text[])) t WHERE strpos(lower({_DOC}), t) > 0) AS hits,
            word_similarity(:q, lower({_DOC})) AS sim
     FROM incidents i

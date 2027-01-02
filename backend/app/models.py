@@ -260,6 +260,7 @@ class LogEventRow(Base):
     thread: Mapped[str | None] = mapped_column(String(200), nullable=True)
     message: Mapped[str] = mapped_column(Text)
     external_codes: Mapped[list] = mapped_column(JsonType, default=list)
+    kind: Mapped[str] = mapped_column(String(20), default="log")  # log | transcribed | note (see parsing/base.py)
 
     incident: Mapped[Incident] = relationship(back_populates="events")
 
@@ -316,6 +317,64 @@ class AnalysisFeedback(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     analysis: Mapped[Analysis] = relationship(back_populates="feedback", foreign_keys=[analysis_id])
+
+
+class RcaValidationResult(Base):
+    """What an engineer found when they ran one of the validation checks of an investigation.
+    Results are never edited: a later result for the same check wins."""
+
+    __tablename__ = "rca_validation_results"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"))
+    # The investigation whose hypothesis was tested; None when only the deterministic rules had run.
+    analysis_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("analyses.id", ondelete="SET NULL"), nullable=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    user_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    check_key: Mapped[str] = mapped_column(String(40))
+    check_text: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(String(20))  # confirmed | refuted | inconclusive
+    finding: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        Index("ix_rca_validation_results_incident_created", "incident_id", "created_at"),
+        Index("ix_rca_validation_results_tenant_created", "tenant_id", "created_at"),
+    )
+
+
+class IncidentResolution(Base):
+    """How an incident was really resolved, next to what CrossSight had suggested. The suggestion is
+    copied in when the resolution is recorded, so later investigations don't rewrite history.
+    Each recording is a new row; the newest is the incident's current resolution."""
+
+    __tablename__ = "incident_resolutions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"))
+    analysis_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("analyses.id", ondelete="SET NULL"), nullable=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    user_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    suggested_root_cause: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suggested_evidence_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    recommended_solution: Mapped[list] = mapped_column(JsonType, default=list)
+    confirmed_root_cause: Mapped[str] = mapped_column(Text)
+    cause_verified: Mapped[bool] = mapped_column(Boolean, default=False)  # checked, not just believed
+    cause_match: Mapped[str] = mapped_column(String(20))  # correct | partly_correct | incorrect | no_suggestion
+    applied_solution: Mapped[str] = mapped_column(Text)
+    solution_match: Mapped[str] = mapped_column(String(20))  # as_recommended | modified | different | no_suggestion
+    outcome: Mapped[str] = mapped_column(String(20))  # worked | partly_worked | did_not_work | not_verified
+    outcome_evidence: Mapped[str] = mapped_column(Text, default="")
+    minutes_to_resolve: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    minutes_source: Mapped[str | None] = mapped_column(String(20), nullable=True)  # engineer | logged_to_now
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        Index("ix_incident_resolutions_incident_created", "incident_id", "created_at"),
+        Index("ix_incident_resolutions_tenant_created", "tenant_id", "created_at"),
+    )
 
 
 class AIUsageEvent(Base):

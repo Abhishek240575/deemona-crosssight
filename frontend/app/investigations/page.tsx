@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { int } from "@/components/Period";
-import { api, InvestigationList, label } from "@/lib/api";
+import { api, evidenceLabel, InvestigationList, label } from "@/lib/api";
 
 const PAGE = 50;
 const EVIDENCE = [
   ["", "Any evidence status"],
-  ["confirmed", "Confirmed by the log"],
+  ["confirmed", "Stated by the log"],
   ["probable", "Probable"],
   ["possible", "Possible"],
   ["insufficient_evidence", "Insufficient evidence"],
@@ -70,7 +70,7 @@ export default function InvestigationsPage() {
         <div className="tiles">
           <div className="tile"><div className="k">Runs</div><div className="v">{int(s.total)}</div><div className="s">across {int(s.incidents)} incidents</div></div>
           <div className="tile"><div className="k">Succeeded</div><div className="v">{int(s.succeeded)}</div><div className="s">{int(s.failed)} failed</div></div>
-          <div className="tile"><div className="k">Confirmed by the log</div><div className="v">{int(s.confirmed)}</div><div className="s">root cause quoted from the log</div></div>
+          <div className="tile"><div className="k">Stated by the log</div><div className="v">{int(s.confirmed)}</div><div className="s">root cause quoted from the log</div></div>
           <div className="tile"><div className="k">Flagged for human review</div><div className="v">{int(s.needs_review)}</div></div>
         </div>
       )}
@@ -103,7 +103,7 @@ export default function InvestigationsPage() {
                         </>
                       )}
                     </td>
-                    <td>{r.evidence_status ? <span className={`badge ev-${r.evidence_status}`}>{label(r.evidence_status)}</span> : <span className="muted">—</span>}</td>
+                    <td>{r.evidence_status ? <span className={`badge ev-${r.evidence_status}`}>{evidenceLabel(r.evidence_status)}</span> : <span className="muted">—</span>}</td>
                     <td>{r.category ? label(r.category) : <span className="muted">—</span>}</td>
                     <td>{r.run_number} of {r.runs_for_incident}</td>
                     <td className="note">

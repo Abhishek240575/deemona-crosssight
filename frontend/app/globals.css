@@ -71,7 +71,7 @@ dl.facts dd { margin: 0; font-family: var(--mono); font-size: 12px; word-break: 
 dl.facts.inline { grid-template-columns: max-content 1fr max-content 1fr; }
 table.timeline td, table.timeline th { padding: 5px 6px; font-size: 13px; }
 table.timeline tr.root td { background: #fff1f2; }
-.ev-confirmed { background: var(--ok); color: #fff; border-color: var(--ok); }
+.ev-confirmed { background: #1e3a8a; color: #fff; border-color: #1e3a8a; }
 .ev-probable { background: #dbeafe; color: #1e3a8a; border-color: #93c5fd; }
 .ev-possible { background: #fef3c7; color: var(--medium); border-color: #fcd34d; }
 .ev-insufficient_evidence { background: #e5e7eb; color: #374151; }
@@ -186,3 +186,36 @@ button.as-del { flex: 0; color: var(--muted); }
 .pw-rules li.ok { color: #15803d; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .login label { display: block; font-size: 13px; margin-bottom: 4px; }
+
+/* Evidence, inference and validation. Green is kept for what a person verified. */
+.rca-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.rca-cell { background: var(--panel); border: 1px solid var(--border); border-top: 3px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.rca-cell .k { font-size: 12px; color: var(--muted); }
+.rca-cell .v { font-size: 15px; font-weight: 600; }
+.rca-cell .v::first-letter { text-transform: uppercase; }
+.rca-cell .s { font-size: 12px; color: var(--muted); }
+.rca-cell.ev, .panel.rca-ev { border-top: 3px solid var(--critical); }
+.rca-cell.inf, .panel.rca-inf { border-top: 3px solid var(--accent); }
+.rca-cell.val, .panel.rca-val { border-top: 3px solid #d97706; }
+.step { display: inline-block; min-width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 10px; background: var(--text); color: #fff; font-size: 12px; margin-right: 4px; }
+.cause-confirmed, .fix-verified, .out-worked, .vr-confirmed { background: var(--ok); color: #fff; border-color: var(--ok); }
+.cause-stated_by_log { background: #1e3a8a; color: #fff; border-color: #1e3a8a; }
+.cause-probable, .fix-applied_not_verified { background: #dbeafe; color: #1e3a8a; border-color: #93c5fd; }
+.cause-possible, .cause-partly_right, .fix-partly_worked, .out-partly_worked, .vr-inconclusive { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+.cause-refuted, .fix-did_not_work, .out-did_not_work, .vr-refuted { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+ul.checks { list-style: none; padding: 0; margin: 0 0 12px; }
+li.check { border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+pre.how { background: #f3f4f6; padding: 6px; border-radius: 4px; margin: 4px 0; }
+button.small { padding: 2px 10px; font-size: 13px; }
+textarea.plain { font-family: inherit; font-size: 14px; }
+.quote-soft { background: #f3f4f6; border-radius: 6px; padding: 8px 10px; margin: 0; }
+.resolution-form { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+.resolution-form > label { display: block; font-weight: 600; }
+.resolution-form > label > * { font-weight: 400; margin-top: 4px; }
+fieldset.choice { border: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+fieldset.choice legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+table.compare { table-layout: fixed; }
+table.compare th:first-child { width: 110px; }
+/* On a phone, a wide table scrolls by itself instead of widening the page. */
+.shell > *, .grid2 > * { min-width: 0; }
+@media (max-width: 800px) { table.timeline { display: block; overflow-x: auto; } }

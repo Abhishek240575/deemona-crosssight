@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { int } from "@/components/Period";
-import { api, Intelligence, label } from "@/lib/api";
+import { api, evidenceLabel, Intelligence, label } from "@/lib/api";
 
 const RANGES = [30, 90, 180, 365];
 
@@ -30,7 +30,7 @@ export default function IntelligencePage() {
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
         <div>
           <h1>Incident Intelligence</h1>
-          <div className="muted">Patterns across your incidents: what keeps failing, what has been fixed before, and what is trending.</div>
+          <div className="muted">Patterns across your incidents: what keeps failing, what has been fixed before, and what is trending. <Link href="/intelligence/knowledge">Knowledge base of real causes and fixes</Link></div>
         </div>
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">
           {RANGES.map((d) => <option key={d} value={d}>Last {d} days</option>)}
@@ -157,7 +157,7 @@ export default function IntelligencePage() {
                   {data.open_with_weak_evidence.map((w) => (
                     <tr key={w.id}>
                       <td><Link href={`/incidents/${w.id}`}>{w.title}</Link></td>
-                      <td><span className={`badge ev-${w.evidence_status}`}>{label(w.evidence_status)}</span></td>
+                      <td><span className={`badge ev-${w.evidence_status}`}>{evidenceLabel(w.evidence_status)}</span></td>
                       <td>{w.missing && w.missing.length > 0 ? <ul style={{ margin: 0, paddingLeft: 18 }}>{w.missing.map((m, i) => <li key={i}>{m}</li>)}</ul> : <span className="muted">—</span>}</td>
                     </tr>
                   ))}

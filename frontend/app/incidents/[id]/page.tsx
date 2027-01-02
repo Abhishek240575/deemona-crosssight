@@ -7,8 +7,9 @@ import { CopilotPanel } from "@/components/Copilot";
 import { AttemptHistory, FeedbackPanel } from "@/components/Feedback";
 import { DesignChanges, MappingDesignPanel, MigrationChanges } from "@/components/MappingDesign";
 import { RemediationPanel } from "@/components/Remediation";
+import { CAUSE_TEXT, EvidenceDetails, FixPanel, OUTCOME_TEXT, RcaSummary, ResolutionPanel, RuleInference, useRca, ValidationPanel } from "@/components/Rca";
 import { SlaPanel } from "@/components/SlaPanel";
-import { api, browserTimeZone, EvidenceEvent, IncidentDetail, label, RootCauseAnalysis } from "@/lib/api";
+import { api, browserTimeZone, EvidenceEvent, IncidentDetail, label, Rca, RootCauseAnalysis } from "@/lib/api";
 
 function EvidenceChips({ ids, onPick, contra }: { ids: string[]; onPick: (id: string) => void; contra?: boolean }) {
   if (!ids.length) return <span className="muted">none cited</span>;
@@ -57,6 +58,7 @@ function EventCard({ e, incident, highlighted }: { e: EvidenceEvent; incident: I
           {e.line_start === e.line_end ? `line ${e.line_start}` : `lines ${e.line_start}-${e.line_end}`}
           {e.thread ? ` · ${e.thread}` : ""}{e.timestamp ? ` · ${e.timestamp}` : ""}
         </span>
+        {e.kind !== "log" && <span className="badge">{e.kind === "note" ? "comment in the file, not evidence" : "transcribed"}</span>}
         {isPrimary && <span className="badge sev-high">primary error (parser)</span>}
         <button type="button" className="secondary" style={{ padding: "0 8px", marginLeft: "auto" }} onClick={() => setOpen(!open)}>
           {open ? "Hide log" : "View in log"}
@@ -67,13 +69,6 @@ function EventCard({ e, incident, highlighted }: { e: EvidenceEvent; incident: I
     </div>
   );
 }
-
-const STATUS_TEXT: Record<string, string> = {
-  confirmed: "Confirmed by the log",
-  probable: "Probable",
-  possible: "Possible",
-  insufficient_evidence: "Insufficient evidence",
-};
 
 const FACT_ORDER = [
   "task", "workflow", "session", "mapping", "folder", "repository", "runtime_environment", "secure_agent",
@@ -86,12 +81,12 @@ function firstLine(s: string) {
   return s.split("\n", 1)[0];
 }
 
-function LogProves({ incident, a, onPick }: { incident: IncidentDetail; a: RootCauseAnalysis | null; onPick: (id: string) => void }) {
+function LogProves({ incident, a, rca, onPick }: { incident: IncidentDetail; a: RootCauseAnalysis | null; rca: Rca | null; onPick: (id: string) => void }) {
   const byId = new Map(incident.events.map((e) => [e.evidence_id, e]));
   const primaryIds = a?.primary_error.evidence_ids.length ? a.primary_error.evidence_ids : incident.primary_evidence_id ? [incident.primary_evidence_id] : [];
   const primary = primaryIds.map((id) => byId.get(id)).filter((e): e is EvidenceEvent => !!e);
   const consequenceIds = new Set((a?.consequences ?? []).flatMap((c) => c.evidence_ids));
-  const timeline = incident.events.filter(
+  const timeline = incident.events.filter((e) => e.kind !== "note").filter(
     (e) => e.severity !== "INFO" && e.severity !== "DEBUG" || primaryIds.includes(e.evidence_id) || KEY_INFO.test(firstLine(e.message)),
   );
   const facts = FACT_ORDER.filter((k) => incident.facts[k]).map((k) => [k, incident.facts[k]] as const);
@@ -103,9 +98,9 @@ function LogProves({ incident, a, onPick }: { incident: IncidentDetail; a: RootC
     : <span className="muted">context</span>;
 
   return (
-    <div className="panel">
-      <h2>What the log proves</h2>
-      <p className="muted" style={{ marginTop: 0 }}>Quoted straight from the log by CrossSight's parser. Only the "consequence" labels come from the analysis.</p>
+    <div className="panel rca-ev">
+      <h2><span className="step">1</span> Evidence: what the log says</h2>
+      <p className="muted" style={{ marginTop: 0 }}>Errors and run facts are quoted from the log. Every observation links to the lines that show it.</p>
 
       <h3>Primary error{a && a.primary_error.evidence_ids[0] !== incident.primary_evidence_id && incident.primary_evidence_id ? <span className="muted" style={{ fontWeight: 400 }}> (chosen by the analysis; the parser picked {incident.primary_evidence_id})</span> : null}</h3>
       {primary.length === 0 && <p className="muted">The log has no warning or error records.</p>}
@@ -120,6 +115,8 @@ function LogProves({ incident, a, onPick }: { incident: IncidentDetail; a: RootC
           <pre>{e.message}</pre>
         </div>
       ))}
+
+      {rca && <EvidenceDetails rca={rca} onPick={onPick} />}
 
       {facts.length > 0 && (
         <>
@@ -159,50 +156,35 @@ function LogProves({ incident, a, onPick }: { incident: IncidentDetail; a: RootC
   );
 }
 
-function Checks({ checks }: { checks: RootCauseAnalysis["verification_checks"] }) {
-  if (!checks.length) return null;
-  return (
-    <ul style={{ margin: 0 }}>
-      {checks.map((c, j) => (
-        <li key={j}>
-          <b>{c.check}</b>
-          <pre style={{ background: "#f3f4f6", padding: 6, borderRadius: 4, margin: "4px 0" }}>{c.how}</pre>
-          <span className="muted">If confirmed: {c.expected_if_confirmed}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function AnalysisView({ a, attempt, onPick }: { a: RootCauseAnalysis; attempt: number; onPick: (id: string) => void }) {
+function AnalysisView({ a, attempt, rca, onPick }: { a: RootCauseAnalysis; attempt: number; rca: Rca | null; onPick: (id: string) => void }) {
   const rc = a.root_cause;
   const fromLog = rc.reasoning.filter((r) => r.basis === "log");
+  const state = rca?.inference?.source === "analysis" ? rca.inference.state : null;
   const fromKnowledge = rc.reasoning.filter((r) => r.basis === "general_knowledge");
   const fromFeedback = rc.reasoning.filter((r) => r.basis === "engineer_feedback");
   return (
     <>
-      <div className="panel">
-        <h2>Analysis{attempt > 1 ? <span className="muted" style={{ fontWeight: 400 }}> · attempt {attempt}</span> : null}</h2>
+      <div className="panel rca-inf">
+        <h2><span className="step">2</span> Inference: what CrossSight believes happened{attempt > 1 ? <span className="muted" style={{ fontWeight: 400 }}> · attempt {attempt}</span> : null}</h2>
         {a.feedback_review && (
           <div className="banner info"><b>What changed after your feedback:</b> {a.feedback_review}</div>
         )}
         <div className="row" style={{ marginBottom: 8 }}>
-          <span className={`badge ev-${rc.evidence_status}`}>{STATUS_TEXT[rc.evidence_status] ?? rc.evidence_status}</span>
-          <span className={`badge sev-${a.severity}`}>{a.severity}</span>
+          {state && <span className={`badge cause-${state}`}>{CAUSE_TEXT[state]}</span>}
           <span className="badge">{label(a.category)}</span>
         </div>
-        <h3>Root cause</h3>
+        <h3>{state === "confirmed" ? "Root cause" : state === "refuted" ? "Suggested cause, ruled out" : "Likely root cause"}</h3>
         <p style={{ marginTop: 0, fontSize: 15 }}>{rc.statement} <EvidenceChips ids={rc.evidence_ids} onPick={onPick} /></p>
 
         {fromLog.length > 0 && (
           <>
-            <h3>Shown by the log</h3>
+            <h3>Reasoning from the log</h3>
             <ul>{fromLog.map((r, i) => <li key={i}>{r.statement} <EvidenceChips ids={r.evidence_ids} onPick={onPick} /></li>)}</ul>
           </>
         )}
         {fromKnowledge.length > 0 && (
           <>
-            <h3>From general product knowledge <span className="badge">not in this log</span></h3>
+            <h3>Assumptions from general product knowledge <span className="badge">not in this log</span></h3>
             <ul>{fromKnowledge.map((r, i) => <li key={i}>{r.statement}{r.evidence_ids.length > 0 && <> <EvidenceChips ids={r.evidence_ids} onPick={onPick} /></>}</li>)}</ul>
           </>
         )}
@@ -214,34 +196,9 @@ function AnalysisView({ a, attempt, onPick }: { a: RootCauseAnalysis; attempt: n
           </>
         )}
 
-        {a.verification_checks.some((c) => c.applies_to === -1) && (
-          <>
-            <h3>How to confirm</h3>
-            <Checks checks={a.verification_checks.filter((c) => c.applies_to === -1)} />
-          </>
-        )}
-
-        <p className="muted" style={{ fontSize: 12 }}>Summary: {a.summary}</p>
-        <p className="muted" style={{ fontSize: 12 }}>Severity {a.severity}: {a.severity_rationale}</p>
-      </div>
-
-      <DesignChanges a={a} onPick={onPick} />
-      <MigrationChanges a={a} onPick={onPick} />
-
-      <div className="panel">
-        <h2>Fix</h2>
-        <ol>
-          {a.remediation.map((r, i) => (
-            <li key={i} style={{ marginBottom: 4 }}>
-              {r.step}{" "}
-              <span className={`badge sev-${r.risk === "high" ? "high" : r.risk === "medium" ? "medium" : "low"}`}>{r.risk} risk</span>{" "}
-              {r.requires_approval && <span className="badge">needs approval</span>}
-            </li>
-          ))}
-        </ol>
-        {a.prevention.length > 0 && (<><h3>Prevention</h3><ul>{a.prevention.map((p, i) => <li key={i}>{p}</li>)}</ul></>)}
-        {a.missing_information.length > 0 && (<><h3>Not in the log, would settle the cause</h3><ul>{a.missing_information.map((m, i) => <li key={i}>{m}</li>)}</ul></>)}
         {a.similar_incident_notes && (<><h3>Related past incidents</h3><p>{a.similar_incident_notes}</p></>)}
+        <p className="muted" style={{ fontSize: 12 }}>Summary: {a.summary}</p>
+        {a.business_summary && <p className="muted" style={{ fontSize: 12 }}>In plain words: {a.business_summary}</p>}
       </div>
 
       {a.alternatives.length > 0 && (
@@ -258,9 +215,6 @@ function AnalysisView({ a, attempt, onPick }: { a: RootCauseAnalysis; attempt: n
                 Supported by: <EvidenceChips ids={h.supporting_evidence_ids} onPick={onPick} />
                 {h.contradicting_evidence_ids.length > 0 && <> · Contradicted by: <EvidenceChips ids={h.contradicting_evidence_ids} onPick={onPick} contra /></>}
               </div>
-              {a.verification_checks.some((c) => c.applies_to === i) && (
-                <div style={{ marginTop: 8 }}><h3>How to check</h3><Checks checks={a.verification_checks.filter((c) => c.applies_to === i)} /></div>
-              )}
             </div>
           ))}
         </details>
@@ -274,8 +228,9 @@ export default function IncidentPage() {
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
-  const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const [rca, setRca, rcaError] = useRca(incident);
 
   const load = useCallback(async () => {
     try {
@@ -352,13 +307,16 @@ export default function IncidentPage() {
         </div>
       </div>
 
+      {rcaError && <div className="banner err">Could not load the evidence and validation view: {rcaError}</div>}
+      {rca && <RcaSummary rca={rca} />}
+
       <div className="grid2">
         <div>
           {incident.status === "analyzing" && <div className="banner info">Claude is analysing this incident. This page refreshes automatically.</div>}
           {incident.status === "analysis_failed" && <div className="banner err">Analysis failed: {incident.analysis_error}</div>}
           {analysis?.validation_warnings?.length ? (
             <div className="banner warn">
-              <b>Citation checks:</b>
+              <b>CrossSight corrected this analysis:</b>
               <ul style={{ margin: "4px 0 0" }}>{analysis.validation_warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
             </div>
           ) : null}
@@ -369,11 +327,16 @@ export default function IncidentPage() {
             </div>
           )}
 
-          <LogProves incident={incident} a={result} onPick={pick} />
+          <LogProves incident={incident} a={result} rca={rca} onPick={pick} />
 
           {result && analysis ? (
             <>
-              <AnalysisView a={result} attempt={analysis.attempt} onPick={pick} />
+              <AnalysisView a={result} attempt={analysis.attempt} rca={rca} onPick={pick} />
+              {rca && <ValidationPanel rca={rca} onChange={setRca} locked={incident.status === "analyzing"} />}
+              {rca && <FixPanel rca={rca} />}
+              <DesignChanges a={result} onPick={pick} />
+              <MigrationChanges a={result} onPick={pick} />
+              {rca && <ResolutionPanel key={rca.resolution?.id ?? "none"} incident={incident} rca={rca} onSaved={(r) => { setRca(r); load(); }} />}
               {incident.status !== "analyzing" && <FeedbackPanel incident={incident} analysis={analysis} onChange={setIncident} />}
               <AttemptHistory incident={incident} />
             </>
@@ -383,6 +346,14 @@ export default function IncidentPage() {
             incident.status !== "analyzing" && (
               <div className="banner info">No analysis yet. Preliminary category from the parser: {label(incident.preliminary_category)}.</div>
             )
+          )}
+          {!result && rca && (
+            <>
+              <RuleInference rca={rca} onPick={pick} />
+              <ValidationPanel rca={rca} onChange={setRca} locked={incident.status === "analyzing"} />
+              <FixPanel rca={rca} />
+              <ResolutionPanel key={rca.resolution?.id ?? "none"} incident={incident} rca={rca} onSaved={(r) => { setRca(r); load(); }} />
+            </>
           )}
 
           <MappingDesignPanel incidentId={incident.id} onPick={pick} refreshKey={`${analysis?.id ?? ""}-${incident.status}`} />
@@ -419,7 +390,13 @@ export default function IncidentPage() {
                   <span>{label(s.status)}</span>
                   <span>{s.created_at.slice(0, 10)}</span>
                 </div>
-                {s.resolution_notes && <div style={{ fontSize: 12, marginTop: 2 }}><b>Resolution:</b> {s.resolution_notes}</div>}
+                {s.outcome && s.confirmed_root_cause ? (
+                  <div style={{ fontSize: 12, marginTop: 2 }}>
+                    <div><b>{s.cause_verified ? "Verified cause there:" : "Believed cause there:"}</b> {s.confirmed_root_cause}</div>
+                    <div><b>Fix ({OUTCOME_TEXT[s.outcome].toLowerCase()}):</b> {s.applied_solution}</div>
+                    {!s.exact_match && <div className="muted">A different failure, so its cause may not apply here.</div>}
+                  </div>
+                ) : s.resolution_notes && <div style={{ fontSize: 12, marginTop: 2 }}><b>Resolution:</b> {s.resolution_notes}</div>}
               </div>
             ))}
           </div>
@@ -427,21 +404,6 @@ export default function IncidentPage() {
           <SlaPanel key={`${incident.id}-${incident.resolved_at ?? ""}`} incidentId={incident.id} />
 
           <RemediationPanel incidentId={incident.id} />
-
-          <div className="panel">
-            <h2>Resolution</h2>
-            {incident.resolution_notes && (
-              <p><b>Resolved {incident.resolved_at ? new Date(incident.resolved_at).toLocaleString() : ""}:</b> {incident.resolution_notes}</p>
-            )}
-            <textarea rows={4} placeholder="What was the actual cause and fix? Saved notes help future similar incidents." value={notes} onChange={(e) => setNotes(e.target.value)} style={{ fontFamily: "inherit", fontSize: 14 }} />
-            <button
-              style={{ marginTop: 8 }}
-              disabled={!notes.trim() || busy}
-              onClick={async () => { setBusy(true); try { setIncident(await api.resolve(incident.id, notes)); setNotes(""); } catch (e) { setError((e as Error).message); } setBusy(false); }}
-            >
-              {incident.resolution_notes ? "Update resolution" : "Mark resolved"}
-            </button>
-          </div>
 
           {analysis && (
             <div className="muted" style={{ fontSize: 12 }}>
