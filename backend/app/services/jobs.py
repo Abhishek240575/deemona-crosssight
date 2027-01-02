@@ -1,4 +1,4 @@
-"""Recoverable jobs for investigations a person starts (upload, paste, import, re-run, feedback).
+"""Recoverable jobs a person starts: investigations (upload, paste, import, re-run, feedback) and mapping repairs.
 
 The request stores a job and starts it in the background straight away. While it runs, a heartbeat renews
 its lease. If the process stops half-way (deploy, restart, free-plan sleep), the lease runs out and the
@@ -23,11 +23,12 @@ from ..config import get_settings
 from ..models import AIUsageEvent, Analysis, BackgroundJob, Incident, IngestionJob
 from .incidents import FEEDBACK_PURPOSE, run_analysis
 from .ingestion import month_start
+from . import repairs
 
 log = logging.getLogger(__name__)
 
 KIND_ANALYSIS = "incident_analysis"
-MANUAL_PURPOSES = ("incident_analysis", FEEDBACK_PURPOSE)
+MANUAL_PURPOSES = ("incident_analysis", FEEDBACK_PURPOSE, repairs.PURPOSE)
 LEASE = timedelta(minutes=2)
 HEARTBEAT_SECONDS = 30
 MAX_ATTEMPTS = 3
@@ -88,6 +89,8 @@ def claim(db: Session, job_id: uuid.UUID | None = None) -> uuid.UUID | None:
         incident = db.get(Incident, job.incident_id) if job.incident_id else None
         if incident is not None and incident.status == "analyzing":
             incident.status, incident.analysis_error = "analysis_failed", INTERRUPTED
+        if job.kind == repairs.KIND_REPAIR:
+            repairs.fail(db, job.payload["repair_id"], repairs.INTERRUPTED)
         db.commit()
         return claim(db, job_id)
     job.status, job.lease_until, job.attempts = "running", t + LEASE, job.attempts + 1
@@ -128,6 +131,12 @@ class _Heartbeat:
 
 def _process(db: Session, job_id: uuid.UUID) -> None:
     job = db.get(BackgroundJob, job_id)
+    if job is not None and job.kind == repairs.KIND_REPAIR:
+        r = repairs.run(db, uuid.UUID(job.payload["repair_id"]))
+        failed = r is not None and r.status == "failed"
+        _finish(job, "failed" if failed else "succeeded", r.reason if failed else None)
+        db.commit()
+        return
     incident = db.get(Incident, job.incident_id) if job and job.incident_id else None
     if job is None or incident is None:  # deleted meanwhile
         return
@@ -171,6 +180,8 @@ def run_one(job_id: uuid.UUID | None = None) -> bool:
                 incident = db.get(Incident, job.incident_id) if job.incident_id else None
                 if incident is not None and incident.status == "analyzing":
                     incident.status, incident.analysis_error = "analysis_failed", job.error
+                if job.kind == repairs.KIND_REPAIR:
+                    repairs.fail(db, job.payload["repair_id"], "The repair stopped on an unexpected error. The original is unaffected.")
                 db.commit()
     return True
 

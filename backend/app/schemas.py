@@ -115,6 +115,7 @@ class MappingDefinitionSummary(BaseModel):
     high_precision: str | None
     # The stored original this definition was read from; null when the file was not kept.
     mapping_id: uuid.UUID | None = None
+    version_id: uuid.UUID | None = None
     version_no: int | None = None
 
 

@@ -66,9 +66,27 @@ undeclared parameters. No Claude call is made.
 
 - The reader (`mapping/lossless.py`) finds values by position. Before a version is shown, a standard XML parser must agree with every
   value, and writing them all back must give the identical file.
-- The checks cover structure only. They don't check datatypes or expression syntax, and don't show that a mapping runs.
+- The checks cover structure, expressions, conditions and datatypes. They don't check SQL, and don't show that a mapping runs.
 - Parameter values and passwords are left out of the model. Parts of an export the reader doesn't know are listed on the screen.
 - Only synthetic exports have been tried. IDMC mappings need an adapter of their own (`mapping/adapters/`).
+
+## Repair Centre
+
+For a stored PowerCenter mapping, CrossSight can propose small changes to expressions, conditions, default values and datatypes
+(`backend/app/mapping/repair/`, `app/services/repairs.py`, screens under `/repairs`).
+
+- Fixed rules decide first, without Claude, whether the mapping should change at all. If a value is missing (such as a run's
+  parameter), the repair asks for it. Missing ports, links and transformations are refused for now.
+- Claude then proposes a change list for the named transformations. CrossSight applies it to a copy of the original file, proves
+  that nothing else changed, and checks the mapping again. A proposal that fails gets one correction round, then is refused.
+- A proposed file is a new version marked as proposed. The original stays as it is. Nothing is sent to PowerCenter, and the
+  import and test run are always shown as not run.
+- Not changed: SQL overrides, source filters, reusable objects, mapplets, sources, targets, and exports that PowerCenter would
+  refuse if edited (objects with a CRC value, SAP, PeopleSoft and Siebel mappings). `TO_CHAR` formats and unknown functions
+  are not checked.
+- Starting a repair needs `mappings:repair` (Analyst, Operator, administrators). Its tokens count towards the manual
+  analysis budget. API: `/api/v1/repairs`.
+- Only synthetic mappings have been tried, with scripted Claude answers.
 
 ## Running investigations safely
 

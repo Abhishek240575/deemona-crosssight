@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..mapping import model
 from ..mapping.adapters.powercenter import MappingNotFound, PowerCenterAdapter
-from ..mapping.graph import check
+from ..mapping.repair.verify import all_findings
 from ..mapping.lossless import Document, LosslessError
 from ..mapping.powercenter_xml import MappingParseError, read_elements
 from ..models import (MappingAnalysis, MappingAsset, MappingDependency, MappingFile, MappingLink, MappingParameter, MappingPort,
@@ -25,7 +25,7 @@ from . import mapping_store
 
 log = logging.getLogger(__name__)
 
-READER_VERSION = 1  # raise it when the reader or the checks change, so stored versions are read again
+READER_VERSION = 2  # raise it when the reader or the checks change, so stored versions are read again
 READ_NOW_BYTES = 2 * 1024 * 1024
 _CHILDREN = (MappingPort, MappingTransformation, MappingLink, MappingParameter, MappingDependency)
 
@@ -94,7 +94,7 @@ def read_file(db: Session, file: MappingFile) -> None:
         db.add(MappingAnalysis(
             version_id=v.id, tenant_id=v.tenant_id, reader_version=READER_VERSION, status="ready" if m else "failed", error=error,
             settings=_clean(m.settings) if m else {}, not_modelled=m.not_modelled if m else {},
-            findings=_clean([f.to_dict() for f in check(m)]) if m else [], analysed_at=utcnow()))
+            findings=_clean([f.to_dict() for f in all_findings(m)]) if m else [], analysed_at=utcnow()))
         if m:
             _save(db, v, m)
     db.commit()

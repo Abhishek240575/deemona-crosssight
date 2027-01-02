@@ -52,6 +52,7 @@ def summary(incident: Incident) -> dict[str, Any] | None:
     version = db.get(MappingVersion, incident.mapping_version_id) if db is not None and incident.mapping_version_id else None
     return {
         "mapping_id": version.asset_id if version else None,
+        "version_id": version.id if version else None,
         "version_no": version.version_no if version else None,
         "name": md.name,
         "folder": md.folder,

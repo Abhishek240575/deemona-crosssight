@@ -162,9 +162,10 @@ def upload(file: UploadFile = File(...), ctx: AuthContext = Depends(require(Perm
 def list_mappings(q: str = Query("", max_length=200), uses: str = Query("", max_length=1000),
                   limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                   ctx: AuthContext = Depends(require(Perm.MAPPINGS_READ)), db: Session = Depends(get_db)):
-    """`uses`: only mappings whose latest version depends on that table, session, mapplet, connection..."""
+    """`latest` is the newest uploaded version; proposed repairs are listed on the mapping itself.
+    `uses`: only mappings whose latest version depends on that table, session, mapplet, connection..."""
     newest = (select(MappingVersion.asset_id, func.max(MappingVersion.version_no).label("no"), func.count().label("n"))
-              .where(MappingVersion.tenant_id == ctx.tenant_id).group_by(MappingVersion.asset_id).subquery())
+              .where(MappingVersion.tenant_id == ctx.tenant_id, MappingVersion.origin == "original").group_by(MappingVersion.asset_id).subquery())
     where = [MappingAsset.tenant_id == ctx.tenant_id]
     if q.strip():
         where.append(MappingAsset.name.icontains(q.strip(), autoescape=True) | MappingAsset.folder.icontains(q.strip(), autoescape=True))
@@ -228,7 +229,7 @@ def download_original(version_id: uuid.UUID, ctx: AuthContext = Depends(require(
     db.commit()
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", a.name)[:100]
     return Response(data, media_type="application/octet-stream",
-                    headers={"Content-Disposition": f'attachment; filename="{name}_v{v.version_no}.xml"', "X-Content-SHA256": f.sha256})
+                    headers={"Content-Disposition": f'attachment; filename="{name}_v{v.version_no}{"_proposed" if v.origin == "proposed" else ""}.xml"', "X-Content-SHA256": f.sha256})
 
 
 @router.get("/{asset_id}/versions", response_model=list[VersionOut])

@@ -132,10 +132,15 @@ class PowerCenterAdapter:
                 return away[0] if len(away) == 1 else None
         return found[0][1] if len(found) == 1 else None
 
-    def mapping(self, repository: str, folder: str, name: str) -> Mapping:
+    def element(self, repository: str, folder: str, name: str) -> Element:
+        """Where the mapping is in the file."""
         el = next((m for r, f, fe in self.folders if (r, f) == (repository, folder) for m in fe.find("MAPPING") if m.attrs().get("NAME", "") == name), None)
         if el is None:
             raise MappingNotFound(f"The export has no mapping {name} in folder {folder}.")
+        return el
+
+    def mapping(self, repository: str, folder: str, name: str) -> Mapping:
+        el = self.element(repository, folder, name)
         folder_el = next(fe for r, f, fe in self.folders if (r, f) == (repository, folder) and el in fe.children)
         m = Mapping(name=name, platform=self.platform, folder=folder, repository=repository)
         left_out: Counter[str] = Counter(c.tag for c in el.children if c.tag not in _READ)

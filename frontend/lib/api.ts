@@ -170,7 +170,7 @@ export type MappingDesign = {
   definition: {
     name: string; folder: string; platform: string; filename: string | null; instances: number; fields: number;
     links: number; other_mappings: string[]; high_precision: string | null;
-    mapping_id: string | null; version_no: number | null;
+    mapping_id: string | null; version_id: string | null; version_no: number | null;
   } | null;
   not_stored: string | null;
   findings: DesignFinding[];
@@ -182,6 +182,7 @@ export type MappingVersion = {
   details: {
     exported_at: string | null; repository_version: string | null; native_version: string | null; marked_valid: string | null;
     description: string | null; objects: number; links: number; sessions: string[];
+    repair_id?: string; based_on?: number; // only on a version proposed by a repair
   };
   created_by_email: string | null; created_at: string;
   status: "ready" | "failed" | null; errors: number | null; warnings: number | null; // null: not read yet
@@ -215,6 +216,29 @@ export type MappingDetail = MappingIdentity & {
   versions: MappingVersion[];
   incidents: { id: string; title: string; status: string; version_no: number; created_at: string }[];
 };
+export type RepairStatus = "queued" | "running" | "needs_information" | "proposed" | "refused" | "failed";
+export type RepairDecision = {
+  repair_type: string; status: "ready" | "needs_information" | "refused"; reason: string; scope: string[];
+  faults: (MappingFinding & { id: string })[]; left_out: MappingFinding[]; needs: { name: string; question: string }[]; checklist: string[];
+};
+export type RepairChange = {
+  transformation: string; field: string; name: string; before: string; after: string; reason: string; basis: string;
+  fault_ids: string[]; evidence_ids: string[]; line: number;
+};
+type VersionRef = { id: string; version_no: number; sha256: string; size_bytes: number };
+export type RepairSummary = {
+  id: string; status: RepairStatus; repair_type: string; reason: string; mapping_id: string; mapping: string; folder: string; version_no: number;
+  incident_id: string | null; created_by_email: string | null; created_at: string; completed_at: string | null;
+};
+export type Repair = RepairSummary & {
+  incident_title: string | null; transformation: string; problem: string; facts: Record<string, string>; decision: RepairDecision;
+  result: { summary?: string; behaviour_change?: string; questions?: string[]; cannot_repair?: string; problems?: string[] };
+  checks: { check: string; status: "passed" | "failed" | "not_run"; detail: string }[];
+  original: VersionRef; proposed: VersionRef | null; changes: RepairChange[];
+  model: string | null; prompt_version: string | null; input_tokens: number | null; output_tokens: number | null;
+};
+export type RepairList = { items: RepairSummary[]; total: number };
+export type RepairRequest = { version_id: string; incident_id: string | null; transformation: string; problem: string; facts: Record<string, string> };
 export type MappingUpload = {
   sha256: string;
   mappings: { asset_id: string; version_id: string; name: string; folder: string; version_no: number; created: boolean }[];
@@ -995,6 +1019,10 @@ export const api = {
   mappingModel: (versionId: string) => request<MappingModel>(`/api/v1/mappings/versions/${versionId}/model`),
   mappingLineage: (versionId: string, transformation: string, port: string) =>
     request<MappingLineage>(`/api/v1/mappings/versions/${versionId}/lineage?${new URLSearchParams({ transformation, port })}`),
+  repairRecommendation: (body: RepairRequest) => request<RepairDecision>(`/api/v1/repairs/recommendation`, json(body)),
+  startRepair: (body: RepairRequest) => request<Repair>(`/api/v1/repairs`, json(body)),
+  repairs: (params: Record<string, string>) => request<RepairList>(`/api/v1/repairs?${new URLSearchParams(params)}`),
+  repair: (id: string) => request<Repair>(`/api/v1/repairs/${id}`),
   uploadMapping: (form: FormData) => request<MappingUpload>(`/api/v1/mappings`, { method: "POST", body: form }),
   downloadMapping: (versionId: string, filename: string) => download(`/api/v1/mappings/versions/${versionId}/original`, filename),
   listAnalyses: (id: string) => request<Analysis[]>(`/api/incidents/${id}/analyses`),

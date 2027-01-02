@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { MappingGraph } from "@/components/MappingGraph";
+import { RepairStart } from "@/components/Repair";
 import { api, MappingLineage, MappingModel, MappingPort, MappingTransformation } from "@/lib/api";
 
 const SEVERITY: Record<string, string> = { error: "sev-high", warning: "sev-medium", info: "" };
@@ -83,8 +84,9 @@ function Details({ t, port, lineage, onPort }: { t: MappingTransformation; port:
   );
 }
 
-export default function MappingVersionPage() {
+function Version() {
   const { id, version } = useParams<{ id: string; version: string }>();
+  const incident = useSearchParams().get("incident");
   const [d, setD] = useState<MappingModel | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [port, setPort] = useState<string | null>(null);
@@ -125,17 +127,20 @@ export default function MappingVersionPage() {
         <>
           <h1>{d.name}, version {d.version.version_no}</h1>
           <p className="muted">PowerCenter · folder {d.folder || "not named"} · {d.transformations.length} transformations, {d.links.length} links</p>
+          {d.version.origin === "proposed" && (
+            <div className="banner warn">This version was proposed by <Link href={`/repairs/${d.version.details.repair_id}`}>a repair of version {d.version.details.based_on}</Link>. It is not approved and has not been run.</div>
+          )}
           {d.status === "pending" && <div className="banner info">This export is large and is being read in the background. The page updates by itself.</div>}
           {d.status === "failed" && <div className="banner err">This version could not be read: {d.error} The stored original is unaffected.</div>}
           {d.status === "ready" && (
             <>
               <div className="panel">
-                <h2>Structure checks</h2>
+                <h2>Checks</h2>
                 <p className="muted">
-                  Read from the export only. They don&apos;t check datatypes or expression syntax, and they don&apos;t show that the mapping runs.
+                  Read from the export only. They cover structure, expressions, conditions and datatypes. They don&apos;t check SQL, and they don&apos;t show that the mapping runs.
                   {d.version.details.marked_valid && ` PowerCenter marked this mapping ${d.version.details.marked_valid === "YES" ? "valid" : "not valid"} when it was exported.`}
                 </p>
-                {d.findings.length === 0 ? <p>No structural problem found.</p> : (
+                {d.findings.length === 0 ? <p>No problem found.</p> : (
                   <table>
                     <thead><tr><th>Level</th><th>Finding</th><th>Where</th></tr></thead>
                     <tbody>
@@ -153,6 +158,7 @@ export default function MappingVersionPage() {
                   </table>
                 )}
               </div>
+              <RepairStart versionId={version} incidentId={incident} transformations={d.transformations.filter((t) => t.kind !== "source" && t.kind !== "target").map((t) => t.name)} />
               <div className="panel">
                 <h2>Transformation graph</h2>
                 <MappingGraph transformations={d.transformations} links={d.links} findings={d.findings} selected={selected} traced={traced} onSelect={select} />
@@ -197,4 +203,8 @@ export default function MappingVersionPage() {
       )}
     </>
   );
+}
+
+export default function MappingVersionPage() {
+  return <Suspense><Version /></Suspense>;
 }

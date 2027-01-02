@@ -94,14 +94,14 @@ def _claude_call(system: str, user: str) -> tuple[RootCauseAnalysis, str, int | 
     raise AnalysisError("Claude returned no valid structured analysis; run the analysis again.", transient=True)
 
 
-def _request(settings: Settings, system: str, messages: list[dict[str, Any]]) -> Any:
+def _request(settings: Settings, system: str, messages: list[dict[str, Any]], tool: dict[str, Any] | None = None) -> Any:
     try:
         return claude_client().beta.messages.create(
             model=settings.claude_model,
             max_tokens=settings.claude_max_tokens,
             system=system,
             messages=messages,
-            tools=[_submit_tool()],
+            tools=[tool or _submit_tool()],
             # Current models reject a forced tool choice, so the prompt asks for the call.
             tool_choice={"type": "auto", "disable_parallel_tool_use": True},
             output_config={"effort": settings.claude_effort},
