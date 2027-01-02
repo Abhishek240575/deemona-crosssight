@@ -251,6 +251,22 @@ export type ValidationReport = {
   history: { kind: "import" | "run"; environment: string; filename: string; sha256: string; facts: Record<string, string | number>; at: string; by: string | null }[];
 };
 export type ValidationList = { items: { repair: RepairSummary; state: ValidationState; summary: string; levels: Record<string, LevelStatus> }[]; total: number };
+export type DeploymentStatus = "awaiting_approval" | "approved" | "released" | "succeeded" | "failed" | "rejected" | "cancelled" | "invalidated";
+export type DeploymentRow = {
+  id: string; kind: "repair" | "rollback"; repair_id: string; mapping_id: string; mapping: string; environment_kind: "production" | "non_production"; environment: string;
+  repository: string; folder: string; sha256: string; high_risk: boolean; approvals_needed: number; approved_by: string[]; status: DeploymentStatus; status_reason: string;
+  execution_status: LevelStatus; rollback_of: string | null; rolled_back_by: string | null; requested_by_email: string | null; created_at: string; completed_at: string | null;
+};
+export type Deployment = DeploymentRow & {
+  comment: string; risks: string[]; original_version_no: number; proposed_version_no: number | null; incident_id: string | null; incident_title: string | null; repair_reason: string;
+  impact: { changed: string[]; target_fields: string[]; session: string[]; workflow: string[]; connection: string[]; parameter_file: string[]; note: string };
+  validation_state: ValidationState; validation_summary: string; validation_levels: Record<string, LevelStatus>; cannot_approve: string | null;
+  approvals: { decision: "approved" | "rejected"; sha256: string; environment: string; comment: string; user_email: string | null; created_at: string }[];
+  approved_at: string | null; released_at: string | null; backup_sha256: string | null;
+  execution: { status?: LevelStatus; summary?: string; items?: { kind: string; text: string }[] };
+  history: { event: string; status: string; details: Record<string, unknown>; user_email: string | null; created_at: string }[];
+};
+export type RollbackPlan = { available: boolean; why: string; backup_sha256: string | null; backup_filename: string | null; deployed_sha256: string; steps: string[] };
 export type RegressionCaseIn = {
   name: string; transformation: string; port: string; inputs: Record<string, string | null>; expected_kind: "value" | "null" | "error"; expected: string | null;
 };
@@ -1042,6 +1058,17 @@ export const api = {
   repairs: (params: Record<string, string>) => request<RepairList>(`/api/v1/repairs?${new URLSearchParams(params)}`),
   downloadRepairPackage: (id: string, filename: string) => download(`/api/v1/repairs/${id}/package`, filename),
   repair: (id: string) => request<Repair>(`/api/v1/repairs/${id}`),
+  deployments: (params: Record<string, string>) => request<{ items: DeploymentRow[]; total: number }>(`/api/v1/deployments?${new URLSearchParams(params)}`),
+  deployment: (id: string) => request<Deployment>(`/api/v1/deployments/${id}`),
+  requestDeployment: (body: Record<string, unknown>) => request<Deployment>(`/api/v1/deployments`, json(body)),
+  decideDeployment: (d: Deployment, what: "approve" | "reject", comment: string) =>
+    request<Deployment>(`/api/v1/repairs/${d.repair_id}/${what}`, json({ deployment_id: d.id, sha256: d.sha256, comment })),
+  startDeployment: (id: string, form: FormData) => request<Deployment>(`/api/v1/deployments/${id}/start`, { method: "POST", body: form }),
+  addDeploymentResult: (id: string, form: FormData) => request<Deployment>(`/api/v1/deployments/${id}/result`, { method: "POST", body: form }),
+  failDeployment: (id: string, reason: string) => request<Deployment>(`/api/v1/deployments/${id}/fail`, json({ reason })),
+  cancelDeployment: (id: string, reason: string) => request<Deployment>(`/api/v1/deployments/${id}/cancel`, json({ reason })),
+  rollbackPlan: (id: string) => request<RollbackPlan>(`/api/v1/deployments/${id}/rollback-plan`),
+  downloadDeploymentFile: (id: string, which: string, filename: string) => download(`/api/v1/deployments/${id}/file?which=${which}`, filename),
   validations: (params: Record<string, string>) => request<ValidationList>(`/api/v1/validations?${new URLSearchParams(params)}`),
   validation: (repairId: string) => request<ValidationReport>(`/api/v1/repairs/${repairId}/validation`),
   validateRepair: (repairId: string) => request<ValidationReport>(`/api/v1/repairs/${repairId}/validate`, { method: "POST" }),

@@ -18,6 +18,8 @@ export const SECTIONS: { href: string; label: string; status: Status; perm?: str
   { href: "/mappings", label: "Mappings", status: "live", perm: "mappings:read" },
   { href: "/repairs", label: "Repair Centre", status: "live", perm: "mappings:read" },
   { href: "/validation", label: "Validation Centre", status: "live", perm: "mappings:read" },
+  { href: "/approvals", label: "Approval Centre", status: "live", perm: "mappings:read" },
+  { href: "/deployments", label: "Deployment History", status: "live", perm: "mappings:read" },
   { href: "/integrations", label: "Integrations", status: "live" },
   { href: "/ingestion", label: "Automatic Ingestion", status: "live", perm: "incidents:read" },
   { href: "/intelligence", label: "Incident Intelligence", status: "live" },

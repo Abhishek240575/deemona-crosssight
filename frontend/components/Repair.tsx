@@ -10,7 +10,7 @@ import { can } from "@/lib/auth";
 
 const STATUS: Record<RepairStatus, [string, string]> = {
   queued: ["waiting", "st-analyzing"], running: ["being worked on", "st-analyzing"], needs_information: ["needs an answer", "sev-medium"],
-  proposed: ["proposed, not approved", "rm-proposed"], refused: ["no change made", ""], failed: ["failed", "st-analysis_failed"],
+  proposed: ["proposed", "rm-proposed"], refused: ["no change made", ""], failed: ["failed", "st-analysis_failed"],
 };
 
 export function RepairBadge({ status }: { status: RepairStatus }) {
