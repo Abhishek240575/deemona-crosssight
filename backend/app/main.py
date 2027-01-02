@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import (admin, assistant, audit_logs, auth, connectors, dashboard, incidents, ingest, insights, mappings,
+from .api import (admin, assistant, audit_logs, auth, connectors, dashboard, incidents, ingest, insights, mapping_reports, mappings,
                   password_reset,
                   registrations, repairs, remediation, reports, sla, sso, deployments, validation)
 from .config import get_settings
@@ -47,6 +47,7 @@ app.include_router(remediation.router)
 app.include_router(assistant.router)
 app.include_router(incidents.router)
 app.include_router(mappings.router)
+app.include_router(mapping_reports.router)
 app.include_router(repairs.router)
 app.include_router(validation.router)
 app.include_router(deployments.router)

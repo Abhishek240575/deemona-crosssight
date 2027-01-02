@@ -258,7 +258,7 @@ export type DeploymentRow = {
   execution_status: LevelStatus; rollback_of: string | null; rolled_back_by: string | null; requested_by_email: string | null; created_at: string; completed_at: string | null;
 };
 export type Deployment = DeploymentRow & {
-  comment: string; risks: string[]; original_version_no: number; proposed_version_no: number | null; incident_id: string | null; incident_title: string | null; repair_reason: string;
+  comment: string; risks: string[]; original_version_no: number; proposed_version_no: number | null; proposed_version_id: string | null; incident_id: string | null; incident_title: string | null; repair_reason: string;
   impact: { changed: string[]; target_fields: string[]; session: string[]; workflow: string[]; connection: string[]; parameter_file: string[]; note: string };
   validation_state: ValidationState; validation_summary: string; validation_levels: Record<string, LevelStatus>; cannot_approve: string | null;
   approvals: { decision: "approved" | "rejected"; sha256: string; environment: string; comment: string; user_email: string | null; created_at: string }[];
@@ -267,6 +267,16 @@ export type Deployment = DeploymentRow & {
   history: { event: string; status: string; details: Record<string, unknown>; user_email: string | null; created_at: string }[];
 };
 export type RollbackPlan = { available: boolean; why: string; backup_sha256: string | null; backup_filename: string | null; deployed_sha256: string; steps: string[] };
+type ThreadFigures = { thread: string; stage: string; point: string; run_seconds?: number; idle_seconds?: number; busy_percent: number };
+export type PerformanceReport = {
+  mapping: string; version_no: number; transformations: number; not_seen: string[];
+  findings: { rule: string; transformation: string; title: string; current: string; proposed: string; reasoning: string; benefit: string; side_effects: string; validation: string; source: string; line: number }[];
+  run: { origin: string; incident_id: string | null; threads: ThreadFigures[]; busiest: ThreadFigures | null; source: string } | null;
+};
+export type ImpactReports = {
+  mapping: string; version_no: number; transformation: string; transformations: string[]; unread_versions: number;
+  reports: { key: string; title: string; not_seen: string[]; rows: { kind: string; name: string; through: string; fields: string[]; others: { mapping_id: string; version_id: string; mapping: string; folder: string; as: string }[] }[] }[];
+};
 export type RegressionCaseIn = {
   name: string; transformation: string; port: string; inputs: Record<string, string | null>; expected_kind: "value" | "null" | "error"; expected: string | null;
 };
@@ -1058,6 +1068,9 @@ export const api = {
   repairs: (params: Record<string, string>) => request<RepairList>(`/api/v1/repairs?${new URLSearchParams(params)}`),
   downloadRepairPackage: (id: string, filename: string) => download(`/api/v1/repairs/${id}/package`, filename),
   repair: (id: string) => request<Repair>(`/api/v1/repairs/${id}`),
+  performance: (versionId: string) => request<PerformanceReport>(`/api/v1/mappings/versions/${versionId}/performance`),
+  measurePerformance: (versionId: string, form: FormData) => request<PerformanceReport>(`/api/v1/mappings/versions/${versionId}/performance`, { method: "POST", body: form }),
+  impact: (versionId: string, transformation: string) => request<ImpactReports>(`/api/v1/mappings/versions/${versionId}/impact?${new URLSearchParams({ transformation })}`),
   deployments: (params: Record<string, string>) => request<{ items: DeploymentRow[]; total: number }>(`/api/v1/deployments?${new URLSearchParams(params)}`),
   deployment: (id: string) => request<Deployment>(`/api/v1/deployments/${id}`),
   requestDeployment: (body: Record<string, unknown>) => request<Deployment>(`/api/v1/deployments`, json(body)),
