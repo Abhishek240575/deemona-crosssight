@@ -170,9 +170,33 @@ export type MappingDesign = {
   definition: {
     name: string; folder: string; platform: string; filename: string | null; instances: number; fields: number;
     links: number; other_mappings: string[]; high_precision: string | null;
+    mapping_id: string | null; version_no: number | null;
   } | null;
+  not_stored: string | null;
   findings: DesignFinding[];
   migration: MigrationFinding[];
+};
+
+export type MappingVersion = {
+  id: string; version_no: number; origin: string; filename: string; sha256: string; size_bytes: number;
+  details: {
+    exported_at: string | null; repository_version: string | null; native_version: string | null; marked_valid: string | null;
+    description: string | null; objects: number; links: number; sessions: string[];
+  };
+  created_by_email: string | null; created_at: string;
+};
+type MappingIdentity = { id: string; platform: string; repository: string; folder: string; name: string };
+export type MappingList = {
+  items: (MappingIdentity & { versions: number; latest: MappingVersion })[];
+  total: number; storage_used_bytes: number; storage_limit_bytes: number;
+};
+export type MappingDetail = MappingIdentity & {
+  versions: MappingVersion[];
+  incidents: { id: string; title: string; status: string; version_no: number; created_at: string }[];
+};
+export type MappingUpload = {
+  sha256: string;
+  mappings: { asset_id: string; version_id: string; name: string; folder: string; version_no: number; created: boolean }[];
 };
 
 export type FeedbackVerdict = "worked" | "partly_right" | "wrong" | "not_helpful";
@@ -945,6 +969,10 @@ export const api = {
   uploadMappingDefinition: (id: string, form: FormData) =>
     request<MappingDesign>(`/api/incidents/${id}/mapping-definition`, { method: "POST", body: form }),
   removeMappingDefinition: (id: string) => request<MappingDesign>(`/api/incidents/${id}/mapping-definition`, { method: "DELETE" }),
+  mappings: (params: Record<string, string>) => request<MappingList>(`/api/v1/mappings?${new URLSearchParams(params)}`),
+  mapping: (id: string) => request<MappingDetail>(`/api/v1/mappings/${id}`),
+  uploadMapping: (form: FormData) => request<MappingUpload>(`/api/v1/mappings`, { method: "POST", body: form }),
+  downloadMapping: (versionId: string, filename: string) => download(`/api/v1/mappings/versions/${versionId}/original`, filename),
   listAnalyses: (id: string) => request<Analysis[]>(`/api/incidents/${id}/analyses`),
   giveFeedback: (id: string, analysisId: string, body: { verdict: FeedbackVerdict; reason: string; tried: string; reinvestigate: boolean }) =>
     request<IncidentDetail>(`/api/incidents/${id}/analyses/${analysisId}/feedback`, json(body)),

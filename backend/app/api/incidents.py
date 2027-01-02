@@ -36,8 +36,8 @@ from ..services.incidents import (
     reinvestigations_used,
     resolve_incident,
 )
-from ..mapping.powercenter_xml import MappingParseError, parse_export
-from ..services import jobs, mapping_design, rca
+from ..mapping.powercenter_xml import MappingParseError, parse_export, read_root
+from ..services import jobs, mapping_design, mapping_store, rca
 from ..services.similarity import find_similar, recurrence_count
 from ..security import audit
 from ..security.deps import AuthContext, require
@@ -324,14 +324,15 @@ def give_feedback(incident_id: uuid.UUID, analysis_id: uuid.UUID, body: Feedback
     return _detail(db, incident)
 
 
-MAX_MAPPING_EXPORT_BYTES = 20 * 1024 * 1024
+MAX_MAPPING_EXPORT_BYTES = mapping_store.MAX_EXPORT_BYTES
 
 
-def _design(incident: Incident) -> MappingDesignOut:
+def _design(incident: Incident, not_stored: str | None = None) -> MappingDesignOut:
     return MappingDesignOut(
         definition=mapping_design.summary(incident),
         findings=[f.to_dict() for f in mapping_design.findings_for(incident, incident.events)],
         migration=[f.to_dict() for f in mapping_design.migration_for(incident, incident.events)],
+        not_stored=not_stored,
     )
 
 
@@ -352,22 +353,33 @@ async def upload_mapping_definition(
     db: Session = Depends(get_db),
 ):
     """Attach a PowerCenter mapping export (XML). The mapping named by `mapping`, else the
-    incident's mapping from the log, else the first mapping in the file is used."""
+    incident's mapping from the log, else the first mapping in the file is used. The file is also kept as a mapping version; when that is
+    not possible the checks still run and `not_stored` says why."""
     incident = _get(db, incident_id, ctx)
     data = await file.read(MAX_MAPPING_EXPORT_BYTES + 1)
     if len(data) > MAX_MAPPING_EXPORT_BYTES:
         raise HTTPException(413, "The export is larger than 20 MB. Export only the failing mapping and its workflow.")
     try:
-        md = parse_export(data, mapping or incident.mapping)
+        root = read_root(data)
+        md = parse_export(data, mapping or incident.mapping, root)
     except MappingParseError as exc:
         raise HTTPException(422, str(exc)) from exc
+    incident.mapping_version_id, not_stored, stored = None, None, None
+    try:
+        versions = mapping_store.store(db, ctx.tenant_id, data, root, filename=file.filename,
+                                       user_id=ctx.user.id, user_email=ctx.user.email)
+        stored = next(s for s in versions if (s["asset"].repository, s["asset"].folder, s["asset"].name)
+                      == (md.repository, md.folder, md.name))
+        incident.mapping_version_id = stored["version"].id
+    except (mapping_store.NotStored, MappingParseError) as exc:
+        not_stored = str(exc)
     incident.mapping_definition = md.to_dict()
     incident.mapping_definition_filename = (file.filename or "mapping.xml")[:300]
     audit.record(db, ctx, "incident.mapping_definition", target_type="incident", target_id=incident.id,
-                 details={"filename": file.filename, "mapping": md.name})
+                 details={"filename": file.filename, "mapping": md.name, "stored_version": stored["version"].version_no if stored else None})
     db.commit()
     db.refresh(incident)
-    return _design(incident)
+    return _design(incident, not_stored)
 
 
 @router.delete("/{incident_id}/mapping-definition", response_model=MappingDesignOut)
@@ -376,6 +388,7 @@ def delete_mapping_definition(incident_id: uuid.UUID, ctx: AuthContext = Depends
     incident = _get(db, incident_id, ctx)
     incident.mapping_definition = None
     incident.mapping_definition_filename = None
+    incident.mapping_version_id = None  # the stored version itself stays
     audit.record(db, ctx, "incident.mapping_definition_removed", target_type="incident", target_id=incident.id)
     db.commit()
     db.refresh(incident)

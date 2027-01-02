@@ -34,6 +34,9 @@ class Settings(BaseSettings):
 
     # Parsing / evidence limits
     max_upload_bytes: int = 50 * 1024 * 1024
+    # Mapping exports are kept for good (they are the originals repairs start from). Space they may
+    # take per tenant, after compression. 0 = do not keep any.
+    mapping_storage_mb_per_tenant: int = 100
     evidence_context_lines: int = 3
     max_evidence_items: int = 300
 

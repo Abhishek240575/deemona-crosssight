@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    ForeignKeyConstraint,
     LargeBinary,
     String,
     Text,
@@ -235,9 +236,10 @@ class Incident(Base):
     # Latest Claude explanation of business impact: {"text", "model", "generated_at", "facts"}.
     impact_explanation: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
     # Parsed mapping export uploaded for this incident (app/mapping/definition.py), used by the
-    # mapping-design checks. Only the parsed structure is kept, not the uploaded XML.
+    # mapping-design checks. The uploaded file itself is kept as a mapping version, when there is one.
     mapping_definition: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
     mapping_definition_filename: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    mapping_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     # Raised by an executed "escalate incident" remediation action; 0 = not escalated.
     escalation_level: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -656,3 +658,72 @@ class BackgroundJob(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (Index("ix_background_jobs_status_created", "status", "created_at"),)
+
+
+class MappingFile(Base):
+    """One uploaded export, compressed and encrypted, exactly as received. A database trigger refuses
+    changes and deletes. `sha256` and `size_bytes` describe the original bytes."""
+
+    __tablename__ = "mapping_files"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    filename: Mapped[str] = mapped_column(String(300))
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    stored_bytes: Mapped[int] = mapped_column(Integer)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "sha256", name="uq_mapping_files_tenant_sha256"),
+        UniqueConstraint("id", "tenant_id", name="uq_mapping_files_id_tenant"),
+    )
+
+
+class MappingAsset(Base):
+    """A mapping as a thing with a history: one per platform, repository, folder and name."""
+
+    __tablename__ = "mapping_assets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    platform: Mapped[str] = mapped_column(String(20))  # powercenter
+    repository: Mapped[str] = mapped_column(String(300), default="")
+    folder: Mapped[str] = mapped_column(String(300), default="")
+    name: Mapped[str] = mapped_column(String(300))
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "platform", "repository", "folder", "name", name="uq_mapping_assets_identity"),
+        UniqueConstraint("id", "tenant_id", name="uq_mapping_assets_id_tenant"),
+    )
+
+
+class MappingVersion(Base):
+    """One state of a mapping, held in one file. Cannot be changed or deleted (database trigger)."""
+
+    __tablename__ = "mapping_versions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    file_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    version_no: Mapped[int] = mapped_column(Integer)
+    origin: Mapped[str] = mapped_column(String(20), default="original")
+    details: Mapped[dict] = mapped_column(JsonType, default=dict)  # what the export says about the mapping
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["asset_id", "tenant_id"], ["mapping_assets.id", "mapping_assets.tenant_id"],
+                             name="fk_mapping_versions_asset"),
+        ForeignKeyConstraint(["file_id", "tenant_id"], ["mapping_files.id", "mapping_files.tenant_id"],
+                             name="fk_mapping_versions_file"),
+        UniqueConstraint("asset_id", "version_no", name="uq_mapping_versions_number"),
+        UniqueConstraint("asset_id", "file_id", name="uq_mapping_versions_file"),
+        UniqueConstraint("id", "tenant_id", name="uq_mapping_versions_id_tenant"),
+    )

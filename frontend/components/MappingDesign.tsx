@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSession } from "@/components/Session";
 import { api, DesignFinding, MappingDesign, MigrationFinding, RootCauseAnalysis } from "@/lib/api";
@@ -87,6 +88,9 @@ export function MappingDesignPanel({ incidentId, onPick, refreshKey }: { inciden
           Mapping definition: <b>{d.definition.name}</b> ({d.definition.folder}) from {d.definition.filename}: {d.definition.instances} objects,{" "}
           {d.definition.fields} fields, {d.definition.links} links{d.definition.high_precision ? `, high precision ${d.definition.high_precision}` : ""}.
           {d.definition.other_mappings.length > 0 && <> Other mappings in the file: {d.definition.other_mappings.join(", ")}.</>}
+          {" "}{d.definition.mapping_id
+            ? <Link href={`/mappings/${d.definition.mapping_id}`}>Stored as version {d.definition.version_no}</Link>
+            : <>The uploaded file itself is not stored.</>}
           {canUpload && <> <button type="button" className="secondary" style={{ padding: "0 8px" }} onClick={async () => setD(await api.removeMappingDefinition(incidentId))}>Remove</button></>}
         </p>
       ) : (
@@ -103,6 +107,7 @@ export function MappingDesignPanel({ incidentId, onPick, refreshKey }: { inciden
         </div>
       )}
       {err && <div className="banner err">{err}</div>}
+      {d.not_stored && <div className="banner warn">The checks below use this export, but the file was not kept. {d.not_stored}</div>}
       {d.findings.length === 0 ? (
         <p className="muted">No datatype, precision or length problem found{d.definition ? " in the log or the definition" : " in the log"}.</p>
       ) : (

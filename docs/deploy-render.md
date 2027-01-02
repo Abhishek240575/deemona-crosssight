@@ -99,10 +99,10 @@ people to ask an administrator.
 |---|---|
 | Super Administrator | Everything, in every tenant: create and suspend tenants, switch tenant in the top bar |
 | Tenant Administrator | Everything in its tenant: users and roles, connectors, delete incidents, read the audit log |
-| Data Engineering Analyst | Upload/import and analyse incidents, resolve them, set up connectors |
-| ETL Operations Operator | Upload/import and analyse incidents, resolve them, use (not set up) connectors |
-| Change Approver | Read incidents and connectors, approve or reject proposed remediation actions, read the audit log; cannot propose, upload or configure |
-| Read-only Auditor | Read incidents, connectors, users and the audit log; change nothing |
+| Data Engineering Analyst | Upload/import and analyse incidents, resolve them, store mapping exports, set up connectors |
+| ETL Operations Operator | Upload/import and analyse incidents, resolve them, store mapping exports, use (not set up) connectors |
+| Change Approver | Read incidents, mappings and connectors, approve or reject proposed remediation actions, read the audit log; cannot propose, upload or configure |
+| Read-only Auditor | Read incidents, mappings, connectors, users and the audit log; change nothing |
 
 The matrix lives in `backend/app/security/rbac.py`.
 

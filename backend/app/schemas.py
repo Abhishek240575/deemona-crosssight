@@ -113,6 +113,9 @@ class MappingDefinitionSummary(BaseModel):
     links: int
     other_mappings: list[str]
     high_precision: str | None
+    # The stored original this definition was read from; null when the file was not kept.
+    mapping_id: uuid.UUID | None = None
+    version_no: int | None = None
 
 
 class MigrationFindingOut(BaseModel):
@@ -134,6 +137,7 @@ class MappingDesignOut(BaseModel):
     definition: MappingDefinitionSummary | None
     findings: list[DesignFindingOut]
     migration: list[MigrationFindingOut] = []
+    not_stored: str | None = None  # why an export just uploaded was read but not kept
 
 
 class SimilarOut(BaseModel):

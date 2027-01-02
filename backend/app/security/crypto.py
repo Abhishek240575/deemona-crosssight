@@ -41,6 +41,21 @@ def encrypt(plaintext: str) -> str:
     return _fernet().encrypt(plaintext.encode()).decode()
 
 
+def encrypt_bytes(data: bytes) -> bytes:
+    """For stored files. Kept as raw bytes: Fernet's base64 text would take a third more space."""
+    return base64.urlsafe_b64decode(_fernet().encrypt(data))
+
+
+def decrypt_bytes(token: bytes) -> bytes:
+    try:
+        return _fernet().decrypt(base64.urlsafe_b64encode(token))
+    except InvalidToken as exc:
+        raise EncryptionUnavailable(
+            "This file cannot be decrypted with the current CROSSSIGHT_ENCRYPTION_KEY. "
+            "Add the key it was stored with to the end of the comma-separated list."
+        ) from exc
+
+
 def decrypt(ciphertext: str) -> str:
     try:
         return _fernet().decrypt(ciphertext.encode()).decode()

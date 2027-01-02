@@ -15,6 +15,7 @@ export const SECTIONS: { href: string; label: string; status: Status; perm?: str
   { href: "/incidents", label: "Incidents", status: "live" },
   { href: "/investigations", label: "Investigations", status: "live" },
   { href: "/pipelines", label: "Pipelines", status: "live" },
+  { href: "/mappings", label: "Mappings", status: "live", perm: "mappings:read" },
   { href: "/integrations", label: "Integrations", status: "live" },
   { href: "/ingestion", label: "Automatic Ingestion", status: "live", perm: "incidents:read" },
   { href: "/intelligence", label: "Incident Intelligence", status: "live" },

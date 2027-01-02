@@ -49,6 +49,14 @@ Informatica are not built.
 Sizes are checked while unpacking, nothing is written to disk, and XML entities are refused. There is no malware scanner.
 PDF files and screenshots are not supported. The ETL push endpoint accepts text logs only.
 
+## Stored mapping exports
+
+PowerCenter exports (XML) uploaded on the Mappings screen, or added to an incident, are kept byte for byte, compressed and
+encrypted, with a SHA-256 that is checked on every read. Each changed export of a mapping becomes a new version; a database
+trigger refuses changes and deletes. Storing needs `CROSSSIGHT_ENCRYPTION_KEY`, and when that key is changed the old one must stay in the
+list, or stored files can't be read. `CROSSSIGHT_MAPPING_STORAGE_MB_PER_TENANT` (default 100) limits the space. IDMC exports are
+not supported yet.
+
 ## Running investigations safely
 
 Investigations that people start are stored as jobs (`background_jobs`) before they run. If the server restarts half-way,

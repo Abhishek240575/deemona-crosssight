@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
+from typing import Any
 
 from .definition import ConnectorDef, FieldDef, InstanceDef, MappingDefinition
 
@@ -49,20 +50,51 @@ def _transformation(el: ET.Element, name: str | None = None) -> InstanceDef:
     )
 
 
-def parse_export(data: bytes, mapping_name: str | None = None) -> MappingDefinition:
-    """Parse the export and return the mapping named `mapping_name` (letter case ignored), or the
-    only / first mapping when that name is not given or not found."""
-    if _ENTITY.search(data):
+def read_root(data: bytes) -> ET.Element:
+    """The POWERMART element of an export. The file is never changed, only read."""
+    # Zero bytes are dropped for this check so that a UTF-16 file cannot hide a declaration.
+    if _ENTITY.search(data.replace(b"\x00", b"")):
         raise MappingParseError("The export declares XML entities, which CrossSight does not accept.")
-    unit_separator = b"\x1f" in data
     try:
         # ASCII 31 is not allowed in XML 1.0, but PowerCenter exports can contain it; read past it
         # and report it (the PowerCenter to cloud conversion fails on it).
-        root = ET.fromstring(data.replace(b"\x1f", b" ") if unit_separator else data)
-    except ET.ParseError as exc:
+        root = ET.fromstring(data.replace(b"\x1f", b" "))
+    except (ET.ParseError, ValueError, LookupError) as exc:
         raise MappingParseError(f"Not a readable XML file: {exc}") from exc
     if root.tag != "POWERMART":
         raise MappingParseError("Not a PowerCenter export: the root element is not POWERMART.")
+    return root
+
+
+def inspect_export(root: ET.Element) -> list[dict[str, Any]]:
+    """What the export says about each mapping in it. Nothing is inferred: an attribute the file does
+    not have is null."""
+    found = []
+    for repo in root.findall("./REPOSITORY"):
+        for folder in repo.findall("FOLDER"):
+            sessions: dict[str, list[str]] = {}
+            for s in folder.iter("SESSION"):
+                sessions.setdefault(s.get("MAPPINGNAME", ""), []).append(s.get("NAME", ""))
+            for m in folder.findall("MAPPING"):
+                name = m.get("NAME", "")
+                found.append({
+                    "repository": repo.get("NAME", ""), "folder": folder.get("NAME", ""), "name": name,
+                    "details": {
+                        "exported_at": root.get("CREATION_DATE"), "repository_version": root.get("REPOSITORY_VERSION"),
+                        "native_version": m.get("VERSIONNUMBER"), "marked_valid": m.get("ISVALID"),
+                        "description": (m.get("DESCRIPTION") or "")[:1000] or None,
+                        "objects": len(m.findall("INSTANCE")), "links": len(m.findall("CONNECTOR")),
+                        "sessions": sorted(set(sessions.get(name, [])))[:50],
+                    },
+                })
+    return found
+
+
+def parse_export(data: bytes, mapping_name: str | None = None, root: ET.Element | None = None) -> MappingDefinition:
+    """Parse the export and return the mapping named `mapping_name` (letter case ignored), or the
+    only / first mapping when that name is not given or not found."""
+    root = read_root(data) if root is None else root
+    unit_separator = b"\x1f" in data
 
     folders = root.findall("./REPOSITORY/FOLDER")
     mappings = [(f, m) for f in folders for m in f.findall("MAPPING")]
@@ -80,6 +112,7 @@ def parse_export(data: bytes, mapping_name: str | None = None) -> MappingDefinit
     local = {t.get("NAME", ""): t for t in mapping.findall("TRANSFORMATION")}
 
     md = MappingDefinition(name=mapping.get("NAME", ""), folder=folder.get("NAME", ""))
+    md.repository = next((r.get("NAME", "") for r in root.findall("./REPOSITORY") if folder in r.findall("FOLDER")), "")
     md.export_facts = {
         "bytes": str(len(data)),
         "unit_separator": "yes" if unit_separator or b"&#31;" in data or b"&#x1f;" in data.lower() else "no",
