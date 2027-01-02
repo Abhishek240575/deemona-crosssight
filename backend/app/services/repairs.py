@@ -20,8 +20,9 @@ from ..analysis.signatures import _PARAM, _TRANSFORMATION, failed_expression, ma
 from ..mapping.adapters.powercenter import PowerCenterAdapter
 from ..mapping.adapters.powercenter_edit import Change
 from ..mapping.lossless import Document
-from ..mapping.repair.decide import Decision, IncidentContext, decide
-from ..mapping.repair.verify import all_findings, verify
+from ..mapping.repair.decide import Decision, IncidentContext, assess
+from ..mapping.repair.rebuild import CODES, Other, Plan
+from ..mapping.repair.verify import NOT_RUN, all_findings, verify, verify_rebuild
 from ..models import (AIUsageEvent, BackgroundJob, Incident, MappingAnalysis, MappingAsset, MappingFile, MappingRepairChange, MappingRepairJob,
                       MappingVersion, utcnow)
 from ..security.crypto import EncryptionUnavailable
@@ -32,6 +33,7 @@ log = logging.getLogger(__name__)
 
 KIND_REPAIR = "mapping_repair"
 PURPOSE = "mapping_repair"
+MAX_OTHERS = 5
 INTERRUPTED = "The repair was interrupted because CrossSight restarted. Start it again."
 
 
@@ -60,8 +62,8 @@ def incident_context(db: Session, incident: Incident) -> tuple[IncidentContext, 
 
 
 def input_key(version_id: uuid.UUID, incident_id: uuid.UUID | None, analysis_id: uuid.UUID | None, transformation: str, problem: str,
-              facts: dict[str, str]) -> str:
-    return hashlib.sha256(json.dumps([str(version_id), str(incident_id), str(analysis_id), transformation, problem.strip(), sorted(facts.items()),
+              facts: dict[str, str], others: list[uuid.UUID]) -> str:
+    return hashlib.sha256(json.dumps([str(version_id), str(incident_id), str(analysis_id), transformation, problem.strip(), sorted(facts.items()), [str(x) for x in others],
                                       ai.PROMPT_VERSION, mapping_index.READER_VERSION]).encode()).hexdigest()
 
 
@@ -72,12 +74,27 @@ def same_request(db: Session, tenant_id: uuid.UUID, key: str) -> MappingRepairJo
                      .order_by(MappingRepairJob.created_at.desc()).limit(1))
 
 
+def other_versions(db: Session, v: MappingVersion, a: MappingAsset, findings: list[Any]) -> list[tuple[MappingVersion, Other]]:
+    """Uploaded versions of the same mapping that missing pieces can come from: older ones first, the nearest first.
+    Proposed versions are not used, because nobody has approved them."""
+    if not any(f.code in CODES for f in findings):
+        return []
+    rows = db.execute(select(MappingVersion, MappingAnalysis).join(MappingAnalysis, MappingAnalysis.version_id == MappingVersion.id)
+                      .where(MappingVersion.asset_id == v.asset_id, MappingVersion.id != v.id, MappingVersion.origin == "original",
+                             MappingAnalysis.status == "ready")).all()
+    rows.sort(key=lambda r: (r[0].version_no > v.version_no, abs(r[0].version_no - v.version_no)))
+    return [(o, Other(o.version_no, mapping_index.load(db, o, a, an))) for o, an in rows[:MAX_OTHERS]]
+
+
 def preview(db: Session, v: MappingVersion, a: MappingAsset, analysis: MappingAnalysis, incident: Incident | None, transformation: str, problem: str,
-            facts: dict[str, str]) -> tuple[Decision, uuid.UUID | None]:
+            facts: dict[str, str]) -> tuple[Decision, uuid.UUID | None, list[uuid.UUID]]:
     """The decision from what is stored, without opening the file or calling Claude."""
     m = mapping_index.load(db, v, a, analysis)
     context, analysis_id = incident_context(db, incident) if incident else (None, None)
-    return decide(m, all_findings(m), incident=context, transformation=transformation, problem=problem, facts=facts), analysis_id
+    findings = all_findings(m)
+    others = other_versions(db, v, a, findings)
+    decision, _ = assess(m, findings, all_findings, others=[o for _, o in others], incident=context, transformation=transformation, problem=problem, facts=facts)
+    return decision, analysis_id, [o.id for o, _ in others]
 
 
 def create(db: Session, v: MappingVersion, decision: Decision, *, incident_id: uuid.UUID | None, analysis_id: uuid.UUID | None, transformation: str,
@@ -110,6 +127,10 @@ def fail(db: Session, repair_id: str, reason: str) -> None:
         _finish(r, "failed", reason)
 
 
+def _open(file: MappingFile) -> PowerCenterAdapter:
+    return PowerCenterAdapter(Document(mapping_store.read_original(file)))
+
+
 def run(db: Session, repair_id: uuid.UUID) -> MappingRepairJob | None:
     r = db.get(MappingRepairJob, repair_id)
     if r is None or r.status not in ("queued", "running"):
@@ -119,7 +140,7 @@ def run(db: Session, repair_id: uuid.UUID) -> MappingRepairJob | None:
     v = db.get(MappingVersion, r.version_id)
     a, file = db.get(MappingAsset, v.asset_id), db.get(MappingFile, v.file_id)
     try:
-        adapter = PowerCenterAdapter(Document(mapping_store.read_original(file)))
+        adapter = _open(file)
     except (EncryptionUnavailable, mapping_store.Damaged):
         _finish(r, "failed", "The stored export can't be opened. Downloading it shows the reason.")
         db.commit()
@@ -129,12 +150,48 @@ def run(db: Session, repair_id: uuid.UUID) -> MappingRepairJob | None:
     incident = db.get(Incident, r.incident_id) if r.incident_id else None
     context = incident_context(db, incident)[0] if incident else None
     before = all_findings(m)
-    decision = decide(m, before, incident=context, transformation=r.transformation, problem=r.problem, facts=r.facts)
+    asked: dict[str, Any] = dict(incident=context, transformation=r.transformation, problem=r.problem, facts=r.facts)
+    found = other_versions(db, v, a, before)
+    others = [o for _, o in found]
+    decision, plan = assess(m, before, all_findings, others=others, **asked)
+    sources: dict[int, PowerCenterAdapter] = {}
+    if plan and (used := {p.version for p in plan.parts} - {0}):
+        # The tables hold no secrets, so the pieces themselves come from the files.
+        try:
+            sources = {o.version_no: _open(db.get(MappingFile, o.file_id)) for o, _ in found if o.version_no in used}
+        except (EncryptionUnavailable, mapping_store.Damaged):
+            _finish(r, "failed", "A stored export that holds the missing pieces can't be opened. Downloading it shows the reason.")
+            db.commit()
+            return r
+        others = [Other(o.version_no, sources[o.version_no].mapping(*identity)) if o.version_no in sources else o for o in others]
+        decision, plan = assess(m, before, all_findings, others=others, **asked)
     if decision.status != "ready":
         r.repair_type, r.decision = decision.repair_type, decision.to_dict()
         _finish(r, decision.status, decision.reason)
         db.commit()
         return r
+
+    r.decision, r.repair_type = decision.to_dict(), decision.repair_type
+    db.execute(delete(MappingRepairChange).where(MappingRepairChange.repair_id == r.id))
+    pieces: list[dict[str, str]] = []
+    data = None
+    if plan:
+        rebuilt = verify_rebuild(adapter, identity, before, plan, sources)
+        sources.clear()
+        _add_pieces(db, r, plan)
+        r.checks = pieces = rebuilt.checks
+        r.result = {"summary": decision.reason, "problems": rebuilt.problems}
+        data = rebuilt.data
+        if data is None:
+            _finish(r, "refused", "The rebuilt mapping did not pass CrossSight's checks, so no file was made.")
+            db.commit()
+            return r
+        if not decision.use_claude:
+            r.checks = [*pieces, *(dict(c) for c in NOT_RUN)]
+            return _keep(db, r, v, file, data, decision)
+        adapter = PowerCenterAdapter(Document(data))
+        m = adapter.mapping(*identity)
+        before = all_findings(m)
 
     usage, kept = ai.Usage(), {}
 
@@ -164,16 +221,14 @@ def run(db: Session, repair_id: uuid.UUID) -> MappingRepairJob | None:
         return r
 
     p = outcome.proposal
-    r.decision = decision.to_dict()
     r.result = {k: getattr(p, k) for k in ("summary", "behaviour_change", "questions", "cannot_repair")} | {"problems": outcome.problems}
-    db.execute(delete(MappingRepairChange).where(MappingRepairChange.repair_id == r.id))
     if not p.changes:
         _finish(r, "needs_information" if p.questions else "refused",
                 "A correct change needs an answer first." if p.questions else p.cannot_repair or "Claude proposed no change and gave no reason.")
         db.commit()
         return r
     result = kept["result"]
-    r.checks = result.checks
+    r.checks = [*pieces, *result.checks]
     known = {f["id"] for f in decision.faults}
     records = {e["id"] for e in context.evidence} if context else set()
     for c, x in zip(p.changes, kept["changes"], strict=True):
@@ -187,8 +242,19 @@ def run(db: Session, repair_id: uuid.UUID) -> MappingRepairJob | None:
         _finish(r, "refused", "The proposal did not pass CrossSight's checks, so no file was made.")
         db.commit()
         return r
+    return _keep(db, r, v, file, result.data, decision)
+
+
+def _add_pieces(db: Session, r: MappingRepairJob, plan: Plan) -> None:
+    for p in plan.parts:
+        db.add(MappingRepairChange(tenant_id=r.tenant_id, repair_id=r.id, transformation=p.transformation, field=p.kind, name=p.name, before=redact(p.before_text),
+                                   after=redact(p.after_text), reason=p.reason, basis=p.source, line=p.line, fault_ids=[], evidence_ids=[]))
+
+
+def _keep(db: Session, r: MappingRepairJob, v: MappingVersion, file: MappingFile, data: bytes, decision: Decision) -> MappingRepairJob:
+    """Store the finished file as a proposed version and close the repair."""
     try:
-        proposed = mapping_store.store_proposed(db, v, result.data, filename=file.filename, repair_id=r.id, user_id=r.created_by_user_id,
+        proposed = mapping_store.store_proposed(db, v, data, filename=file.filename, repair_id=r.id, user_id=r.created_by_user_id,
                                                 user_email=r.created_by_email)
     except mapping_store.NotStored as exc:
         _finish(r, "failed", str(exc))

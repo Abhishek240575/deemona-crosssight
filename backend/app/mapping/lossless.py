@@ -45,6 +45,7 @@ class Element:
     end: int  # end of the start tag
     doc: Document = field(repr=False)
     children: list[Element] = field(default_factory=list, repr=False)
+    close: int = 0  # end of the whole element, with its children and closing tag
 
     def spans(self) -> dict[str, tuple[int, int]]:
         """Attribute name -> where its value is in the text, without the quotes."""
@@ -96,11 +97,14 @@ class Document:
                     root = el
                 else:
                     raise LosslessError("The file has more than one root element.")
-                if not m.group(3):
+                if m.group(3):
+                    el.close = el.end
+                else:
                     stack.append(el)
             elif m := _END.match(text, pos):
-                if not stack or stack.pop().tag != m.group(1):
+                if not stack or stack[-1].tag != m.group(1):
                     raise LosslessError(f"Unexpected closing tag on line {self.line_at(pos)}.")
+                stack.pop().close = m.end()
             elif not (m := _SKIP.match(text, pos)):
                 raise LosslessError(f"Markup on line {self.line_at(pos)} is not understood.")
             pos = m.end()

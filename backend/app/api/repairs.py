@@ -20,7 +20,8 @@ from ..models import Incident, MappingAnalysis, MappingAsset, MappingFile, Mappi
 from ..security import audit
 from ..security.deps import AuthContext, require
 from ..security.rbac import Perm
-from ..services import jobs, mapping_index, repairs
+from ..security.crypto import EncryptionUnavailable
+from ..services import jobs, mapping_index, mapping_store, repair_package, repairs
 
 router = APIRouter(prefix="/api/v1/repairs", tags=["repairs"])
 _SECRET = re.compile(r"passw|pwd|secret|credential|private.?key|access.?key|api.?key|token", re.IGNORECASE)
@@ -54,6 +55,8 @@ class DecisionOut(BaseModel):
     left_out: list[dict[str, Any]]
     needs: list[dict[str, str]]
     checklist: list[str]
+    parts: list[dict[str, Any]]  # ports, links and transformations put back without Claude
+    use_claude: bool
 
 
 class ChangeOut(BaseModel):
@@ -167,14 +170,14 @@ def start(body: RepairIn, background: BackgroundTasks, response: Response, ctx: 
           db: Session = Depends(get_db)):
     """Start a repair. Answers 200 with the earlier repair when the same question was asked before."""
     v, a, analysis, incident = _inputs(body, ctx, db)
-    decision, analysis_id = repairs.preview(db, v, a, analysis, incident, body.transformation, body.problem, body.facts)
-    key = repairs.input_key(v.id, body.incident_id, analysis_id, body.transformation, body.problem, body.facts)
+    decision, analysis_id, others = repairs.preview(db, v, a, analysis, incident, body.transformation, body.problem, body.facts)
+    key = repairs.input_key(v.id, body.incident_id, analysis_id, body.transformation, body.problem, body.facts, others)
     db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"{ctx.tenant_id}{key}", 0))))  # two clicks start one repair
     found = repairs.same_request(db, ctx.tenant_id, key)
-    if found is not None and (not body.again or found.status != "proposed"):
+    if found is not None and (not body.again or found.status != "proposed" or not decision.use_claude):
         response.status_code = 200
         return _out(db, found)
-    if decision.status == "ready":
+    if decision.status == "ready" and decision.use_claude:
         if not get_settings().analysis_enabled:
             raise HTTPException(409, "Claude analysis is turned off (CROSSSIGHT_ANALYSIS_ENABLED).")
         budget = jobs.manual_budget(db, ctx.tenant_id)
@@ -223,3 +226,25 @@ def get_repair(repair_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.MAP
 @router.get("/{repair_id}/changes", response_model=list[ChangeOut])
 def get_changes(repair_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.MAPPINGS_READ)), db: Session = Depends(get_db)):
     return _out(db, _get(repair_id, ctx, db)).changes
+
+
+@router.get("/{repair_id}/package")
+def get_package(repair_id: uuid.UUID, ctx: AuthContext = Depends(require(Perm.MAPPINGS_READ)), db: Session = Depends(get_db)):
+    """A ZIP with the original, the proposed file, the changes, the checks and a SHA-256 for each file."""
+    r = _get(repair_id, ctx, db)
+    if r.status != "proposed":
+        raise HTTPException(409, "This repair has no proposed file, so there is no package.")
+    files = [db.get(MappingFile, db.get(MappingVersion, i).file_id) for i in (r.version_id, r.proposed_version_id)]
+    try:
+        original, proposed = (mapping_store.read_original(f) for f in files)
+    except EncryptionUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except mapping_store.Damaged as exc:
+        raise HTTPException(500, "A stored file does not match its SHA-256, so nothing was sent. Restore the database from a backup.") from exc
+    out = _out(db, r)
+    data = repair_package.build(out.model_dump(), original, proposed)
+    audit.record(db, ctx, "mapping.repair_package_downloaded", target_type="mapping_repair", target_id=r.id,
+                 details={"mapping": out.mapping, "original_sha256": files[0].sha256, "proposed_sha256": files[1].sha256})
+    db.commit()
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", out.mapping)[:100]
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}_repair_v{out.version_no}.zip"'})

@@ -220,6 +220,9 @@ export type RepairStatus = "queued" | "running" | "needs_information" | "propose
 export type RepairDecision = {
   repair_type: string; status: "ready" | "needs_information" | "refused"; reason: string; scope: string[];
   faults: (MappingFinding & { id: string })[]; left_out: MappingFinding[]; needs: { name: string; question: string }[]; checklist: string[];
+  // Missing on repairs made before mappings could be rebuilt.
+  parts?: { kind: "port" | "link" | "transformation"; transformation: string; name: string; before: string; after: string; source: string; version: number; reason: string }[];
+  use_claude?: boolean;
 };
 export type RepairChange = {
   transformation: string; field: string; name: string; before: string; after: string; reason: string; basis: string;
@@ -1022,6 +1025,7 @@ export const api = {
   repairRecommendation: (body: RepairRequest) => request<RepairDecision>(`/api/v1/repairs/recommendation`, json(body)),
   startRepair: (body: RepairRequest) => request<Repair>(`/api/v1/repairs`, json(body)),
   repairs: (params: Record<string, string>) => request<RepairList>(`/api/v1/repairs?${new URLSearchParams(params)}`),
+  downloadRepairPackage: (id: string, filename: string) => download(`/api/v1/repairs/${id}/package`, filename),
   repair: (id: string) => request<Repair>(`/api/v1/repairs/${id}`),
   uploadMapping: (form: FormData) => request<MappingUpload>(`/api/v1/mappings`, { method: "POST", body: form }),
   downloadMapping: (versionId: string, filename: string) => download(`/api/v1/mappings/versions/${versionId}/original`, filename),
