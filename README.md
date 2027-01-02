@@ -84,15 +84,37 @@ For a stored PowerCenter mapping, CrossSight can propose small changes to expres
 - Claude is called only when an expression or condition is still wrong after that, or when the log or your description points at one.
   It proposes a change list for the named transformations. CrossSight applies it to a copy of the original file, proves
   that nothing else changed, and checks the mapping again. A proposal that fails gets one correction round, then is refused.
-- `GET /api/v1/repairs/{id}/package` gives a ZIP with both files, the changes, the checks and a SHA-256 for each file.
+- `GET /api/v1/repairs/{id}/package` gives a ZIP with both files, the changes, the checks, the validation report and a SHA-256 for each file.
 - A proposed file is a new version marked as proposed. The original stays as it is. Nothing is sent to PowerCenter, and the
-  import and test run are always shown as not run.
+  import and test run stay "not run" until you add evidence in the Validation Centre.
 - Not changed: SQL overrides, source filters, reusable objects, mapplets, sources, targets, and exports that PowerCenter would
   refuse if edited (objects with a CRC value, SAP, PeopleSoft and Siebel mappings). `TO_CHAR` formats and unknown functions
   are not checked.
 - Starting a repair needs `mappings:repair` (Analyst, Operator, administrators). Its tokens count towards the manual
   analysis budget. API: `/api/v1/repairs`.
 - Only synthetic mappings have been tried, with scripted Claude answers.
+
+## Validation Centre
+
+Every proposed repair is checked in six levels, each with a stored result (`backend/app/mapping/validation/`,
+`app/services/validation.py`, screens under `/validation`). A level without a stored result shows as not run, and a level that
+could not look at everything shows as incomplete, never as passed. No Claude call is made.
+
+- **Structure, expressions, metadata** compare the proposed mapping with the original. Metadata uses the definitions in the export,
+  not the real tables.
+- **Regression** checks that the two versions differ only in the listed changes, and runs the mapping's regression cases: input values
+  for an Expression transformation and what a port has to give. CrossSight works these out itself (`evaluate.py`), for the functions
+  whose behaviour Informatica documents. Everything else is reported as not checked.
+- **PowerCenter import** needs an export made after the import. It must hold the proposed mapping unchanged, be newer than the proposal,
+  and carry PowerCenter's own valid mark.
+- **Test run** needs a successful import and the complete session log of a run outside production. It fails on an error, a failed run or
+  a rejected row. The log names the mapping but not its version, and the rows are not compared with the source.
+- A repair is called validated only when all six passed. Results and evidence can't be changed or deleted (database triggers), and a
+  result for PowerCenter can't exist without its evidence. The session log itself is not kept, only its facts, key lines and SHA-256.
+- API: `GET /api/v1/validations`, `GET /api/v1/repairs/{id}/validation`, `POST /api/v1/repairs/{id}/validate`,
+  `POST /api/v1/repairs/{id}/test`, and `/api/v1/mappings/{id}/regression-cases`. Changing anything needs `mappings:repair`.
+- Only synthetic exports and logs have been tried. If a real PowerCenter export differs from the proposed file in ways that don't
+  matter, the import check will refuse it, and the comparison needs adjusting. IDMC is not supported yet.
 
 ## Running investigations safely
 

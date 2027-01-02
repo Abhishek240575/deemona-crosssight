@@ -240,6 +240,21 @@ export type Repair = RepairSummary & {
   original: VersionRef; proposed: VersionRef | null; changes: RepairChange[];
   model: string | null; prompt_version: string | null; input_tokens: number | null; output_tokens: number | null;
 };
+export type LevelStatus = "passed" | "failed" | "incomplete" | "not_run";
+export type ValidationState = "not_run" | "failed" | "static" | "imported" | "incomplete" | "validated";
+export type ValidationLevel = {
+  level: string; title: string; status: LevelStatus; summary: string; items: { kind: string; text: string }[];
+  at: string | null; by: string | null; environment: string | null; evidence: string | null; evidence_sha256: string | null;
+};
+export type ValidationReport = {
+  state: ValidationState; summary: string; levels: ValidationLevel[]; validator_version: string;
+  history: { kind: "import" | "run"; environment: string; filename: string; sha256: string; facts: Record<string, string | number>; at: string; by: string | null }[];
+};
+export type ValidationList = { items: { repair: RepairSummary; state: ValidationState; summary: string; levels: Record<string, LevelStatus> }[]; total: number };
+export type RegressionCaseIn = {
+  name: string; transformation: string; port: string; inputs: Record<string, string | null>; expected_kind: "value" | "null" | "error"; expected: string | null;
+};
+export type RegressionCase = RegressionCaseIn & { id: string; created_by_email: string | null; created_at: string };
 export type RepairList = { items: RepairSummary[]; total: number };
 export type RepairRequest = { version_id: string; incident_id: string | null; transformation: string; problem: string; facts: Record<string, string> };
 export type MappingUpload = {
@@ -1027,6 +1042,13 @@ export const api = {
   repairs: (params: Record<string, string>) => request<RepairList>(`/api/v1/repairs?${new URLSearchParams(params)}`),
   downloadRepairPackage: (id: string, filename: string) => download(`/api/v1/repairs/${id}/package`, filename),
   repair: (id: string) => request<Repair>(`/api/v1/repairs/${id}`),
+  validations: (params: Record<string, string>) => request<ValidationList>(`/api/v1/validations?${new URLSearchParams(params)}`),
+  validation: (repairId: string) => request<ValidationReport>(`/api/v1/repairs/${repairId}/validation`),
+  validateRepair: (repairId: string) => request<ValidationReport>(`/api/v1/repairs/${repairId}/validate`, { method: "POST" }),
+  addTestEvidence: (repairId: string, form: FormData) => request<ValidationReport>(`/api/v1/repairs/${repairId}/test`, { method: "POST", body: form }),
+  regressionCases: (mappingId: string) => request<RegressionCase[]>(`/api/v1/mappings/${mappingId}/regression-cases`),
+  addRegressionCase: (mappingId: string, body: RegressionCaseIn) => request<RegressionCase>(`/api/v1/mappings/${mappingId}/regression-cases`, json(body)),
+  removeRegressionCase: (mappingId: string, id: string) => request<void>(`/api/v1/mappings/${mappingId}/regression-cases/${id}`, { method: "DELETE" }),
   uploadMapping: (form: FormData) => request<MappingUpload>(`/api/v1/mappings`, { method: "POST", body: form }),
   downloadMapping: (versionId: string, filename: string) => download(`/api/v1/mappings/versions/${versionId}/original`, filename),
   listAnalyses: (id: string) => request<Analysis[]>(`/api/incidents/${id}/analyses`),

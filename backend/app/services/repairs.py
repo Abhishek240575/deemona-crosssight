@@ -27,7 +27,7 @@ from ..models import (AIUsageEvent, BackgroundJob, Incident, MappingAnalysis, Ma
                       MappingVersion, utcnow)
 from ..security.crypto import EncryptionUnavailable
 from ..security.redact import redact
-from . import mapping_index, mapping_store, rca
+from . import mapping_index, mapping_store, rca, validation
 
 log = logging.getLogger(__name__)
 
@@ -264,6 +264,12 @@ def _keep(db: Session, r: MappingRepairJob, v: MappingVersion, file: MappingFile
     _finish(r, "proposed", decision.reason)
     db.commit()
     mapping_index.read_now(db, proposed)
+    try:
+        validation.run_static(db, r, (r.created_by_user_id, r.created_by_email))
+        db.commit()
+    except Exception:  # noqa: BLE001 - the repair is done; without results the levels show as not run
+        db.rollback()
+        log.exception("Validating repair %s failed", r.id)
     return r
 
 
