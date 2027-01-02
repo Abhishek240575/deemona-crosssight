@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { Checks } from "@/components/MappingChecks";
 import { useSession } from "@/components/Session";
 import { api, MappingList, MappingUpload } from "@/lib/api";
 import { can } from "@/lib/auth";
@@ -10,8 +12,13 @@ const PAGE = 50;
 const mb = (n: number) => (n / 1048576).toFixed(1);
 
 export default function MappingsPage() {
+  return <Suspense><Mappings /></Suspense>;
+}
+
+function Mappings() {
   const { me } = useSession();
   const [q, setQ] = useState("");
+  const uses = useSearchParams().get("uses") ?? "";
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<MappingList | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -20,8 +27,8 @@ export default function MappingsPage() {
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    api.mappings({ limit: String(PAGE), offset: String(offset), ...(q ? { q } : {}) }).then(setData).catch((e) => setErr((e as Error).message));
-  }, [q, offset]);
+    api.mappings({ limit: String(PAGE), offset: String(offset), ...(q ? { q } : {}), ...(uses ? { uses } : {}) }).then(setData).catch((e) => setErr((e as Error).message));
+  }, [q, uses, offset]);
   useEffect(() => {
     const t = setTimeout(load, q ? 250 : 0);
     return () => clearTimeout(t);
@@ -60,7 +67,7 @@ export default function MappingsPage() {
         <div className="banner info">
           {done.mappings.map((m) => (
             <div key={m.version_id}>
-              <Link href={`/mappings/${m.asset_id}`}>{m.name}</Link>: {m.created ? `stored as version ${m.version_no}` : `this file is already stored as version ${m.version_no}`}
+              <Link href={`/mappings/${m.asset_id}/versions/${m.version_id}`}>{m.name}</Link>: {m.created ? `stored as version ${m.version_no}` : `this file is already stored as version ${m.version_no}`}
             </div>
           ))}
         </div>
@@ -68,19 +75,20 @@ export default function MappingsPage() {
       {data && (
         <div className="panel">
           <input placeholder="Mapping or folder name contains" aria-label="Search mappings" value={q} onChange={(e) => { setOffset(0); setQ(e.target.value); }} style={{ maxWidth: 320 }} />
-          <p className="muted">{data.total} mapping{data.total === 1 ? "" : "s"} · {mb(data.storage_used_bytes)} of {mb(data.storage_limit_bytes)} MB used</p>
+          <p className="muted">{data.total} mapping{data.total === 1 ? "" : "s"}{uses && <> using <b>{uses}</b> in the latest version (<Link href="/mappings">show all</Link>)</>} · {mb(data.storage_used_bytes)} of {mb(data.storage_limit_bytes)} MB used</p>
           {data.items.length === 0 ? (
-            <p className="muted">{q ? "No mapping matches." : "No mapping stored yet. Exports added to an incident also appear here."}</p>
+            <p className="muted">{q || uses ? "No mapping matches." : "No mapping stored yet. Exports added to an incident also appear here."}</p>
           ) : (
             <table>
-              <thead><tr><th>Mapping</th><th>Folder</th><th>Repository</th><th>Versions</th><th>Latest upload</th></tr></thead>
+              <thead><tr><th>Mapping</th><th>Folder</th><th>Repository</th><th>Versions</th><th>Structure checks</th><th>Latest upload</th></tr></thead>
               <tbody>
                 {data.items.map((a) => (
                   <tr key={a.id}>
-                    <td><Link href={`/mappings/${a.id}`}>{a.name}</Link></td>
+                    <td><Link href={`/mappings/${a.id}/versions/${a.latest.id}`}>{a.name}</Link></td>
                     <td>{a.folder}</td>
                     <td>{a.repository}</td>
-                    <td>{a.versions}</td>
+                    <td><Link href={`/mappings/${a.id}`}>{a.versions}</Link></td>
+                    <td><Checks v={a.latest} /></td>
                     <td className="muted">{new Date(a.latest.created_at).toLocaleString()}</td>
                   </tr>
                 ))}

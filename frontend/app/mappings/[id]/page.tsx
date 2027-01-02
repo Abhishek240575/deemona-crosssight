@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Checks } from "@/components/MappingChecks";
 import { api, MappingDetail } from "@/lib/api";
 
 export default function MappingPage() {
@@ -23,12 +24,13 @@ export default function MappingPage() {
             <h2>Versions</h2>
             <p className="muted">The download is the uploaded file, byte for byte. Its SHA-256 is checked before it is sent.</p>
             <table>
-              <thead><tr><th>Version</th><th>Uploaded</th><th>In the export</th><th>File</th><th></th></tr></thead>
+              <thead><tr><th>Version</th><th>Uploaded</th><th>Structure checks</th><th>In the export</th><th>File</th><th></th></tr></thead>
               <tbody>
                 {d.versions.map((v) => (
                   <tr key={v.id}>
-                    <td><b>{v.version_no}</b></td>
+                    <td><Link href={`/mappings/${d.id}/versions/${v.id}`}>Open version {v.version_no}</Link></td>
                     <td>{new Date(v.created_at).toLocaleString()}<div className="muted">{v.created_by_email}</div></td>
+                    <td><Checks v={v} /></td>
                     <td>
                       {v.details.objects} objects, {v.details.links} links
                       <div className="muted">

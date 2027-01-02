@@ -6,8 +6,10 @@ external entities), and the size is capped by the caller."""
 
 from __future__ import annotations
 
+import io
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from typing import Any
 
 from .definition import ConnectorDef, FieldDef, InstanceDef, MappingDefinition
@@ -50,11 +52,28 @@ def _transformation(el: ET.Element, name: str | None = None) -> InstanceDef:
     )
 
 
-def read_root(data: bytes) -> ET.Element:
-    """The POWERMART element of an export. The file is never changed, only read."""
+def _check_entities(data: bytes) -> None:
     # Zero bytes are dropped for this check so that a UTF-16 file cannot hide a declaration.
     if _ENTITY.search(data.replace(b"\x00", b"")):
         raise MappingParseError("The export declares XML entities, which CrossSight does not accept.")
+
+
+def read_elements(data: bytes) -> Iterator[tuple[str, dict[str, str]]]:
+    """Tag and attributes of every element in file order, without keeping the whole tree in memory."""
+    _check_entities(data)
+    try:
+        for event, el in ET.iterparse(io.BytesIO(data.replace(b"\x1f", b" ")), events=("start", "end")):
+            if event == "start":
+                yield el.tag, el.attrib
+            else:
+                el.clear()
+    except (ET.ParseError, ValueError, LookupError) as exc:
+        raise MappingParseError(f"Not a readable XML file: {exc}") from exc
+
+
+def read_root(data: bytes) -> ET.Element:
+    """The POWERMART element of an export. The file is never changed, only read."""
+    _check_entities(data)
     try:
         # ASCII 31 is not allowed in XML 1.0, but PowerCenter exports can contain it; read past it
         # and report it (the PowerCenter to cloud conversion fails on it).

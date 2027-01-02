@@ -184,7 +184,28 @@ export type MappingVersion = {
     description: string | null; objects: number; links: number; sessions: string[];
   };
   created_by_email: string | null; created_at: string;
+  status: "ready" | "failed" | null; errors: number | null; warnings: number | null; // null: not read yet
 };
+export type MappingPort = {
+  name: string; is_input: boolean; is_output: boolean; is_variable: boolean; datatype: string; precision: number; scale: number; nullable: boolean;
+  default: string; expression: string; group: string; role: string; fed_by: string[]; line: number;
+};
+export type MappingTransformation = {
+  name: string; kind: string; native_type: string; definition: string; defined: boolean; ports: MappingPort[]; groups: string[];
+  rules: { kind: string; text: string; group: string; line: number }[]; properties: Record<string, string>; line: number;
+};
+export type MappingLinkRow = { from_transformation: string; from_port: string; to_transformation: string; to_port: string; line: number };
+export type MappingFinding = { code: string; severity: "error" | "warning" | "info"; message: string; transformation: string; port: string; line: number };
+export type MappingModel = {
+  version: MappingVersion; asset_id: string; name: string; folder: string; repository: string; platform: string;
+  status: "pending" | "ready" | "failed"; error: string | null;
+  transformations: MappingTransformation[]; links: MappingLinkRow[]; findings: MappingFinding[];
+  parameters: { name: string; kind: string; declared: boolean; datatype: string; has_default: boolean; used_in: string[] }[];
+  dependencies: { kind: string; name: string; via: string }[];
+  settings: Record<string, string>; not_modelled: Record<string, number>;
+};
+type TracedPort = { transformation: string; port: string; certain: boolean };
+export type MappingLineage = { upstream: TracedPort[]; downstream: TracedPort[] };
 type MappingIdentity = { id: string; platform: string; repository: string; folder: string; name: string };
 export type MappingList = {
   items: (MappingIdentity & { versions: number; latest: MappingVersion })[];
@@ -971,6 +992,9 @@ export const api = {
   removeMappingDefinition: (id: string) => request<MappingDesign>(`/api/incidents/${id}/mapping-definition`, { method: "DELETE" }),
   mappings: (params: Record<string, string>) => request<MappingList>(`/api/v1/mappings?${new URLSearchParams(params)}`),
   mapping: (id: string) => request<MappingDetail>(`/api/v1/mappings/${id}`),
+  mappingModel: (versionId: string) => request<MappingModel>(`/api/v1/mappings/versions/${versionId}/model`),
+  mappingLineage: (versionId: string, transformation: string, port: string) =>
+    request<MappingLineage>(`/api/v1/mappings/versions/${versionId}/lineage?${new URLSearchParams({ transformation, port })}`),
   uploadMapping: (form: FormData) => request<MappingUpload>(`/api/v1/mappings`, { method: "POST", body: form }),
   downloadMapping: (versionId: string, filename: string) => download(`/api/v1/mappings/versions/${versionId}/original`, filename),
   listAnalyses: (id: string) => request<Analysis[]>(`/api/incidents/${id}/analyses`),
