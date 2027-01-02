@@ -36,6 +36,7 @@ export default function AuditPage() {
           <option value="auth.">Sign-in and sessions</option>
           <option value="permission.">Refused actions</option>
           <option value="incident.">Incidents</option>
+          <option value="mapping.">Mappings</option>
           <option value="connector.">Connectors</option>
           <option value="user.">Users</option>
           <option value="tenant.">Tenants</option>

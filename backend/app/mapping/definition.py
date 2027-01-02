@@ -90,6 +90,7 @@ class MappingDefinition:
     name: str
     platform: str = "powercenter"
     folder: str = ""
+    repository: str = ""
     instances: list[InstanceDef] = field(default_factory=list)
     connectors: list[ConnectorDef] = field(default_factory=list)
     # Session / workflow facts found in the same export (e.g. "Enable high precision": "YES").
@@ -125,7 +126,8 @@ class MappingDefinition:
             InstanceDef(**{**i, "fields": [FieldDef(**f) for f in i.get("fields", [])]}) for i in d.get("instances", [])
         ]
         return cls(
-            name=d["name"], platform=d.get("platform", "powercenter"), folder=d.get("folder", ""), instances=insts,
+            name=d["name"], platform=d.get("platform", "powercenter"), folder=d.get("folder", ""), repository=d.get("repository", ""),
+            instances=insts,
             connectors=[ConnectorDef(**c) for c in d.get("connectors", [])],
             session_attributes=d.get("session_attributes", {}), other_mappings=d.get("other_mappings", []),
             workflow_objects=d.get("workflow_objects", []), export_facts=d.get("export_facts", {}),

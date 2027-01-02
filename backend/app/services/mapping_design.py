@@ -6,10 +6,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from sqlalchemy.orm import object_session
+
 from ..mapping.definition import MappingDefinition
 from ..mapping.design import DesignFinding, EvidenceLike, design_findings, relevant_fields, target_table
 from ..mapping.migration import MigrationFinding, migration_findings
-from ..models import Incident
+from ..models import Incident, MappingVersion
 
 
 def definition_of(incident: Incident) -> MappingDefinition | None:
@@ -46,7 +48,11 @@ def summary(incident: Incident) -> dict[str, Any] | None:
     md = definition_of(incident)
     if md is None:
         return None
+    db = object_session(incident)
+    version = db.get(MappingVersion, incident.mapping_version_id) if db is not None and incident.mapping_version_id else None
     return {
+        "mapping_id": version.asset_id if version else None,
+        "version_no": version.version_no if version else None,
         "name": md.name,
         "folder": md.folder,
         "platform": md.platform,
