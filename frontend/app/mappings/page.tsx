@@ -80,7 +80,7 @@ function Mappings() {
             <p className="muted">{q || uses ? "No mapping matches." : "No mapping stored yet. Exports added to an incident also appear here."}</p>
           ) : (
             <table>
-              <thead><tr><th>Mapping</th><th>Folder</th><th>Repository</th><th>Versions</th><th>Structure checks</th><th>Latest upload</th></tr></thead>
+              <thead><tr><th>Mapping</th><th>Folder</th><th>Repository</th><th>Versions</th><th>Checks</th><th>Latest upload</th></tr></thead>
               <tbody>
                 {data.items.map((a) => (
                   <tr key={a.id}>

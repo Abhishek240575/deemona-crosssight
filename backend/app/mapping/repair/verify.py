@@ -1,0 +1,153 @@
+"""Applies a proposed repair to a copy of the export and checks the result. Nothing here trusts the
+proposal: a change that fails any check is refused, whoever wrote it."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any
+
+from ...security.redact import MASK, redact
+from ..adapters.powercenter import PowerCenterAdapter
+from ..adapters.powercenter_edit import FIELDS, PORT_FIELDS, PROPERTIES, Change, ChangeRefused, apply
+from ..expression import ExpressionError, date_fits, parse, type_of
+from ..expression_checks import check_logic, computed
+from ..graph import check
+from ..lossless import Document, LosslessError
+from ..model import Finding, Mapping
+from ..references import called, parameters
+from .decide import INPUT_VALUE, Decision, why_not_editable
+
+MAX_CHANGES = 20
+MAX_TEXT = 8000
+_CHOICES = {"join type": ("Normal Join", "Master Outer Join", "Detail Outer Join", "Full Outer Join"),
+            "lookup policy on multiple match": ("Use First Value", "Use Last Value", "Use Any Value", "Report Error")}
+
+
+@dataclass
+class Result:
+    problems: list[str] = field(default_factory=list)
+    checks: list[dict[str, str]] = field(default_factory=list)  # {"check", "status", "detail"}; passed | failed | not_run
+    data: bytes | None = None
+
+
+def all_findings(m: Mapping) -> list[Finding]:
+    order = {"error": 0, "warning": 1, "info": 2}
+    return sorted([*check(m), *check_logic(m)], key=lambda f: (order[f.severity], f.line))
+
+
+def _refusal(m: Mapping, scope: list[str], c: Change) -> str | None:
+    """Why this change may not be made, before looking at the file."""
+    if c.field not in FIELDS:
+        return f"{c.field} can't be changed."
+    if c.transformation not in scope:
+        return f"{c.transformation} is outside the part of the mapping this repair may change ({', '.join(scope)})."
+    if why := why_not_editable(m, c.transformation):
+        return why
+    if max(len(c.before), len(c.after)) > MAX_TEXT:
+        return f"{c.where} is too long."
+    if MASK in c.before + c.after or any(redact(x) != x for x in (c.before, c.after)):
+        return f"{c.where} holds something that looks like a password or key. Change it in Designer."
+    if c.field == "property" and c.name.lower() not in {p.lower() for p in PROPERTIES}:
+        return f"CrossSight does not change {c.name}."
+    t = m.transformation(c.transformation)
+    if c.field in PORT_FIELDS:
+        p = t.port(c.name)
+        if p is None:
+            return f"{c.transformation} has no port {c.name}. This repair can't add one."
+        if c.field != "default" and not computed(p):
+            return f"{c.transformation}.{c.name} has no expression of its own, so its {c.field} can't be changed here."
+        if c.field == "datatype" and type_of(c.after) is None:
+            return f"{c.after!r} is not a datatype CrossSight knows."
+        if c.field in ("precision", "scale") and not re.fullmatch(r"\d{1,5}", c.after.strip()):
+            return f"The {c.field} of {c.where} has to be a whole number."
+    logic = c.field in ("expression", "group_condition", "default") or (c.field == "property" and c.name.lower() not in _CHOICES)
+    if c.field == "property" and (choices := _CHOICES.get(c.name.lower())) and c.after.strip() not in choices:
+        return f"{c.name} has to be one of: {', '.join(choices)}."
+    if not logic:
+        return None
+    if not c.after.strip():
+        return f"{c.where} would be left empty."
+    try:
+        parse(c.after)
+    except ExpressionError as exc:
+        return f"The new text of {c.where} can't be read as an expression: {exc}"
+    known = {p.name.lower() for p in m.parameters}
+    if new := [p for p in parameters(c.after) if p.lower() not in known]:
+        return f"{c.where} would use {', '.join(new)}, which the mapping does not have. Parameters are never made up."
+    have = {x.lower() for u in m.transformations for text in [p.expression for p in u.ports] + [r.text for r in u.rules] for x in called(text)}
+    if new := [x for x in called(c.after) if x.lower() not in have]:
+        return f"{c.where} would call {', '.join(new)}, which nothing in the mapping calls today."
+    return None
+
+
+def _key(f: Finding) -> tuple[str, str, str, str]:
+    return f.code, f.transformation, f.port, f.message
+
+
+def _date_checks(changes: list[Change], facts: dict[str, str]) -> list[dict[str, str]]:
+    """Compare the values a person gave with the date formats in the new expressions."""
+    out = []
+    values = {k.lower(): v.strip() for k, v in facts.items()}
+    for c in changes:
+        if c.field not in ("expression", "group_condition", "property"):
+            continue
+        try:
+            calls = [n for n in parse(c.after).walk() if n.kind == "call" and n.text.upper() == "TO_DATE"]
+        except ExpressionError:
+            continue
+        for n in calls:
+            if len(n.args) != 2 or n.args[1].kind != "string":
+                continue
+            fmt, arg = n.args[1].text[1:-1], n.args[0].text.strip("'").strip().lower()
+            value = values.get(arg, values.get(INPUT_VALUE) if n.args[0].kind == "name" else None)
+            if value is not None:
+                ok = date_fits(value, fmt)
+                out.append({"check": "The value you gave fits the date format", "status": "passed" if ok else "failed",
+                            "detail": f"{value!r} {'fits' if ok else 'does not fit'} '{fmt}' in {c.where}."})
+    return out
+
+
+def verify(adapter: PowerCenterAdapter, identity: tuple[str, str, str], m: Mapping, before: list[Finding], decision: Decision, changes: list[Change],
+           facts: dict[str, str] | None = None) -> Result:
+    r = Result()
+
+    def note(name: str, problems: list[str], good: str) -> bool:
+        r.checks.append({"check": name, "status": "failed" if problems else "passed", "detail": " ".join(problems) or good})
+        r.problems += problems
+        return not problems
+
+    if not changes or len(changes) > MAX_CHANGES:
+        note("The changes are allowed", ["The proposal has no changes." if not changes else f"The proposal has more than {MAX_CHANGES} changes."], "")
+        return r
+    if not note("The changes are allowed", [p for c in changes if (p := _refusal(m, decision.scope, c))],
+                f"{len(changes)} change{'s' * (len(changes) != 1)}, all inside {', '.join(decision.scope)}."):
+        return r
+    try:
+        data = apply(adapter, identity, changes)
+        new = PowerCenterAdapter(Document(data)).mapping(*identity)
+    except (ChangeRefused, LosslessError) as exc:
+        note("Nothing else in the file changed", [str(exc)], "")
+        return r
+    note("Nothing else in the file changed", [], "Both files were read again and compared. They differ only in the listed values.")
+    after = all_findings(new)
+    had, has = Counter(map(_key, before)), Counter(map(_key, after))
+    fresh = [f for f in after if f.severity != "info" and has[_key(f)] > had[_key(f)]]
+    note("No new fault", list(dict.fromkeys(f"The change would cause a new fault: {f.message}" for f in fresh)),
+         "The structure, expressions, conditions and datatypes were checked again.")
+    if decision.faults:
+        left = [f for f in decision.faults if has[(f["code"], f["transformation"], f["port"], f["message"])]]
+        note("The faults found before are gone", [f"Still there: {f['message']}" for f in left], f"{len(decision.faults)} found before, none left.")
+    else:
+        r.checks.append({"check": "The faults found before are gone", "status": "not_run",
+                         "detail": "The checks found no fault in the original, so they can't show that this change corrects the failure."})
+    for d in _date_checks(changes, facts or {}):
+        r.checks.append(d)
+        if d["status"] == "failed":
+            r.problems.append(d["detail"])
+    r.checks += [{"check": "PowerCenter accepts the file", "status": "not_run", "detail": "Import it into a non-production folder and validate it in Designer."},
+                 {"check": "The mapping runs and gives the right rows", "status": "not_run", "detail": "No test run was made."}]
+    if not r.problems:
+        r.data = data
+    return r

@@ -46,7 +46,7 @@ const SOLUTION_TEXT: Record<ResolutionRecord["solution_match"], string> = {
   no_suggestion: "No fix was suggested",
 };
 
-const REPAIR_TEXT: Record<string, string> = {
+export const REPAIR_TEXT: Record<string, string> = {
   expression_repair: "Correct an expression",
   transformation_repair: "Correct a transformation",
   mapping_reconstruction: "Rebuild the mapping",

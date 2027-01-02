@@ -89,7 +89,8 @@ export function MappingDesignPanel({ incidentId, onPick, refreshKey }: { inciden
           {d.definition.fields} fields, {d.definition.links} links{d.definition.high_precision ? `, high precision ${d.definition.high_precision}` : ""}.
           {d.definition.other_mappings.length > 0 && <> Other mappings in the file: {d.definition.other_mappings.join(", ")}.</>}
           {" "}{d.definition.mapping_id
-            ? <Link href={`/mappings/${d.definition.mapping_id}`}>Stored as version {d.definition.version_no}</Link>
+            ? <><Link href={`/mappings/${d.definition.mapping_id}`}>Stored as version {d.definition.version_no}</Link>{". "}
+              <Link href={`/mappings/${d.definition.mapping_id}/versions/${d.definition.version_id}?incident=${incidentId}#repair`}>Repair this mapping</Link></>
             : <>The uploaded file itself is not stored.</>}
           {canUpload && <> <button type="button" className="secondary" style={{ padding: "0 8px" }} onClick={async () => setD(await api.removeMappingDefinition(incidentId))}>Remove</button></>}
         </p>

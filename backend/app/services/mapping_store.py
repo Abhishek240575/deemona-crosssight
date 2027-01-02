@@ -94,6 +94,24 @@ def store(db: Session, tenant_id: uuid.UUID, data: bytes, root: ET.Element, *, f
     return out
 
 
+def store_proposed(db: Session, base: MappingVersion, data: bytes, *, filename: str, repair_id: uuid.UUID, user_id: uuid.UUID | None,
+                   user_email: str | None) -> MappingVersion:
+    """Keep a repaired copy of `base` as a new version, in the caller's transaction."""
+    file = _file(db, base.tenant_id, data, filename, user_id)
+    db.scalars(select(MappingAsset).where(MappingAsset.id == base.asset_id).with_for_update()).one()
+    found = db.scalar(select(MappingVersion).where(MappingVersion.asset_id == base.asset_id, MappingVersion.file_id == file.id))
+    if found is not None:
+        return found
+    last = db.scalar(select(func.max(MappingVersion.version_no)).where(MappingVersion.asset_id == base.asset_id)) or 0
+    # PowerCenter's own "valid" mark was given to the original, not to this copy.
+    details = {**base.details, "marked_valid": None, "repair_id": str(repair_id), "based_on": base.version_no}
+    version = MappingVersion(tenant_id=base.tenant_id, asset_id=base.asset_id, file_id=file.id, version_no=last + 1, origin="proposed", details=details,
+                             created_by_user_id=user_id, created_by_email=user_email)
+    db.add(version)
+    db.flush()
+    return version
+
+
 def read_original(file: MappingFile) -> bytes:
     """The uploaded bytes, verified against the stored SHA-256."""
     try:

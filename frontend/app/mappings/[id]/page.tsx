@@ -22,13 +22,14 @@ export default function MappingPage() {
           <p className="muted">PowerCenter · folder {d.folder || "not named"} · repository {d.repository || "not named"}</p>
           <div className="panel">
             <h2>Versions</h2>
-            <p className="muted">The download is the uploaded file, byte for byte. Its SHA-256 is checked before it is sent.</p>
+            <p className="muted">The download is the stored file, byte for byte. Its SHA-256 is checked before it is sent.</p>
             <table>
-              <thead><tr><th>Version</th><th>Uploaded</th><th>Structure checks</th><th>In the export</th><th>File</th><th></th></tr></thead>
+              <thead><tr><th>Version</th><th>Added</th><th>Checks</th><th>In the export</th><th>File</th><th></th></tr></thead>
               <tbody>
                 {d.versions.map((v) => (
                   <tr key={v.id}>
-                    <td><Link href={`/mappings/${d.id}/versions/${v.id}`}>Open version {v.version_no}</Link></td>
+                    <td><Link href={`/mappings/${d.id}/versions/${v.id}`}>Open version {v.version_no}</Link>
+                      {v.origin === "proposed" && <div><Link href={`/repairs/${v.details.repair_id}`}><span className="badge rm-proposed">proposed from version {v.details.based_on}</span></Link></div>}</td>
                     <td>{new Date(v.created_at).toLocaleString()}<div className="muted">{v.created_by_email}</div></td>
                     <td><Checks v={v} /></td>
                     <td>
@@ -40,7 +41,7 @@ export default function MappingPage() {
                       {v.details.sessions.length > 0 && <div className="muted">Sessions: {v.details.sessions.join(", ")}</div>}
                     </td>
                     <td>{v.filename}<div className="muted" title={v.sha256}>SHA-256 <code>{v.sha256.slice(0, 16)}…</code> · {v.size_bytes.toLocaleString()} bytes</div></td>
-                    <td><button type="button" className="secondary" onClick={() => api.downloadMapping(v.id, `${d.name}_v${v.version_no}.xml`).catch((e) => setErr((e as Error).message))}>Download</button></td>
+                    <td><button type="button" className="secondary" onClick={() => api.downloadMapping(v.id, `${d.name}_v${v.version_no}${v.origin === "proposed" ? "_proposed" : ""}.xml`).catch((e) => setErr((e as Error).message))}>Download</button></td>
                   </tr>
                 ))}
               </tbody>

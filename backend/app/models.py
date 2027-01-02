@@ -646,7 +646,7 @@ class BackgroundJob(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
-    kind: Mapped[str] = mapped_column(String(40))  # incident_analysis
+    kind: Mapped[str] = mapped_column(String(40))  # incident_analysis | mapping_repair
     incident_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), nullable=True, index=True)
     payload: Mapped[dict] = mapped_column(JsonType, default=dict)
     status: Mapped[str] = mapped_column(String(20), default="queued")  # queued | running | succeeded | failed
@@ -712,7 +712,7 @@ class MappingVersion(Base):
     asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     file_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     version_no: Mapped[int] = mapped_column(Integer)
-    origin: Mapped[str] = mapped_column(String(20), default="original")
+    origin: Mapped[str] = mapped_column(String(20), default="original")  # original | proposed (by a repair)
     details: Mapped[dict] = mapped_column(JsonType, default=dict)  # what the export says about the mapping
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
@@ -821,3 +821,55 @@ class MappingDependency(Base):
     kind: Mapped[str] = mapped_column(String(30))
     name: Mapped[str] = mapped_column(Text)
     via: Mapped[str] = mapped_column(Text)
+
+
+class MappingRepairJob(Base):
+    """One attempt to repair a stored mapping version (app/services/repairs.py). The original stays as it
+    is; a repair that passed its checks points at a new version with origin "proposed"."""
+
+    __tablename__ = "mapping_repair_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    proposed_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    incident_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("incidents.id", ondelete="SET NULL"), nullable=True)
+    analysis_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    input_key: Mapped[str] = mapped_column(String(64))  # the same question again gives the same answer, without a new call
+    transformation: Mapped[str] = mapped_column(Text, default="")
+    problem: Mapped[str] = mapped_column(Text, default="")
+    facts: Mapped[dict] = mapped_column(JsonType, default=dict)  # values a person gave, by name
+    status: Mapped[str] = mapped_column(String(20))  # queued | running | needs_information | proposed | refused | failed
+    repair_type: Mapped[str] = mapped_column(String(40))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    decision: Mapped[dict] = mapped_column(JsonType, default=dict)
+    result: Mapped[dict] = mapped_column(JsonType, default=dict)
+    checks: Mapped[list] = mapped_column(JsonType, default=list)
+    model: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MappingRepairChange(Base):
+    """One value a repair changes, with the text before and after."""
+
+    __tablename__ = "mapping_repair_changes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"))
+    repair_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    transformation: Mapped[str] = mapped_column(Text)
+    field: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(Text)
+    before: Mapped[str] = mapped_column(Text)
+    after: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    basis: Mapped[str] = mapped_column(String(20))
+    fault_ids: Mapped[list] = mapped_column(JsonType, default=list)
+    evidence_ids: Mapped[list] = mapped_column(JsonType, default=list)
+    line: Mapped[int] = mapped_column(Integer, default=0)

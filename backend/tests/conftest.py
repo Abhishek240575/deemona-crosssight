@@ -37,7 +37,7 @@ def client(monkeypatch):
     with TestClient(app) as c:
         with dbmod.engine().begin() as conn:
             conn.execute(
-                text("TRUNCATE mapping_analyses, mapping_transformations, mapping_ports, mapping_links, mapping_parameters, mapping_dependencies, mapping_versions, mapping_assets, mapping_files, background_jobs, analysis_feedback, password_reset_tokens, registration_requests, ingestion_jobs, ingestion_tokens, assistant_messages, assistant_conversations, assistant_limits, remediation_events, remediation_actions, remediation_settings, tenant_sso, pipeline_slas, ai_usage_events, audit_logs, analyses, log_events, incidents, connectors, users, tenants CASCADE")
+                text("TRUNCATE mapping_repair_changes, mapping_repair_jobs, mapping_analyses, mapping_transformations, mapping_ports, mapping_links, mapping_parameters, mapping_dependencies, mapping_versions, mapping_assets, mapping_files, background_jobs, analysis_feedback, password_reset_tokens, registration_requests, ingestion_jobs, ingestion_tokens, assistant_messages, assistant_conversations, assistant_limits, remediation_events, remediation_actions, remediation_settings, tenant_sso, pipeline_slas, ai_usage_events, audit_logs, analyses, log_events, incidents, connectors, users, tenants CASCADE")
             )
         # Existing tests act as a Tenant Administrator of one tenant.
         tenant = create_tenant("Acme", "acme")
