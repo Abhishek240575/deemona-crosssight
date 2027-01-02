@@ -8,9 +8,10 @@ import { api, Repair, RepairChange } from "@/lib/api";
 
 const FIELD: Record<string, string> = {
   expression: "Expression", default: "Default value", datatype: "Datatype", precision: "Precision", scale: "Scale", property: "Property", group_condition: "Group condition",
+  port: "Port put back", link: "Link into this port", transformation: "Transformation put back",
 };
 const BASIS: Record<string, string> = {
-  mapping: "rests on the mapping's own definitions", log: "rests on the log", engineer: "rests on what you entered", general_knowledge: "rests on general knowledge only",
+  mapping: "rests on the mapping's own definitions", log: "rests on the log", earlier_version: "comes from another stored version", engineer: "rests on what you entered", general_knowledge: "rests on general knowledge only",
 };
 const CHECK: Record<string, [string, string]> = { passed: ["passed", "st-resolved"], failed: ["failed", "sev-high"], not_run: ["not run", ""] };
 
@@ -26,10 +27,10 @@ function Marked({ text, other, color }: { text: string; other: string; color: st
 function Change({ c }: { c: RepairChange }) {
   return (
     <div className="hyp">
-      <b>{c.transformation}.{c.name}</b> <span className="muted">{FIELD[c.field] ?? c.field}{c.line > 0 && ` · line ${c.line} of the file`}</span>
+      <b>{c.field === "transformation" ? c.name : `${c.transformation}.${c.name}`}</b> <span className="muted">{FIELD[c.field] ?? c.field}{c.line > 0 && ` · line ${c.line} of the file`}</span>
       <div className="grid-2" style={{ margin: "8px 0" }}>
-        <div><div className="muted">Before</div><Marked text={c.before} other={c.after} color="#fecaca" /></div>
-        <div><div className="muted">After</div><Marked text={c.after} other={c.before} color="#bbf7d0" /></div>
+        <div><div className="muted">Before</div>{c.before ? <Marked text={c.before} other={c.after} color="#fecaca" /> : <pre className="muted">Nothing</pre>}</div>
+        <div><div className="muted">After</div>{c.after ? <Marked text={c.after} other={c.before} color="#bbf7d0" /> : <pre className="muted">Removed</pre>}</div>
       </div>
       <p style={{ margin: 0 }}>{c.reason} <span className="muted">This {BASIS[c.basis] ?? c.basis}{c.evidence_ids.length > 0 && ` (${c.evidence_ids.join(", ")})`}.</span></p>
     </div>
@@ -65,7 +66,7 @@ export default function RepairPage() {
         Started {new Date(d.created_at).toLocaleString()}{d.created_by_email && ` by ${d.created_by_email}`}
         {d.incident_id && <> for <Link href={`/incidents/${d.incident_id}`}>{d.incident_title}</Link></>}
       </p>
-      {working && <div className="banner info">Claude is working on a proposal. This usually takes a minute or two, and the page updates by itself.</div>}
+      {working && <div className="banner info">The repair is being worked on. With Claude this can take a minute or two. The page updates by itself.</div>}
       {d.status === "proposed" && <div className="banner warn"><b>This is a proposal. Nobody has approved it and it has not been run.</b> Review each change, then import the file into a non-production folder and test it there.</div>}
       {d.status === "needs_information" && (
         <div className="banner warn">
@@ -109,9 +110,17 @@ export default function RepairPage() {
             ))}
           </tbody>
         </table>
+        {d.proposed && d.proposed.version_no < d.original.version_no && <p>The repaired file is the same, byte for byte, as version {d.proposed.version_no}, which is already stored.</p>}
+        {d.proposed && (
+          <p>
+            <button type="button" className="secondary" onClick={() => api.downloadRepairPackage(d.id, `${d.mapping}_repair_v${d.original.version_no}.zip`).catch((e) => setErr((e as Error).message))}>Download repair package</button>{" "}
+            <span className="muted">A ZIP with both files, the changes, the checks and a SHA-256 for each file.</span>
+          </p>
+        )}
       </div>
       <div className="panel">
         <h2>Why</h2>
+        {!d.model && d.status === "proposed" && <p>Every piece came from the mapping, another stored version or your answers, so Claude was not used.</p>}
         <Decision d={d.status === "needs_information" ? { ...d.decision, reason: "" } : d.decision} />
         {d.problem && <p><b>You wrote:</b> {d.problem}</p>}
         {Object.keys(d.facts).length > 0 && <p><b>Values you gave:</b> {Object.entries(d.facts).map(([k, v]) => `${k} = ${v}`).join("; ")}</p>}

@@ -59,19 +59,27 @@ def _one(found: list[Element], what: str) -> Element:
     return found[0]
 
 
-def _place(adapter: PowerCenterAdapter, mapping: Element, c: Change) -> tuple[Element, str]:
-    """The element and attribute that hold the value to change."""
-    inst = _one([i for i in mapping.find("INSTANCE") if i.attrs().get("NAME") == c.transformation], f"transformation called {c.transformation}")
+def own_definition(mapping: Element, name: str) -> tuple[Element, Element]:
+    """The instance called `name` and its definition, when the definition belongs to this use alone."""
+    inst = _one([i for i in mapping.find("INSTANCE") if i.attrs().get("NAME") == name], f"transformation called {name}")
     a = inst.attrs()
     ref = a.get("TRANSFORMATION_NAME") or a.get("NAME", "")
     local = [t for t in mapping.find("TRANSFORMATION") if t.attrs().get("NAME") == ref]
     if not local:
-        raise ChangeRefused(f"{c.transformation} is not defined inside this mapping. Changing a shared object would change every mapping that uses it.")
+        raise ChangeRefused(f"{name} is not defined inside this mapping. Changing a shared object would change every mapping that uses it.")
     definition = _one(local, f"definition of {ref}")
     if sum((i.attrs().get("TRANSFORMATION_NAME") or i.attrs().get("NAME")) == ref for i in mapping.find("INSTANCE")) > 1:
         raise ChangeRefused(f"{ref} is used more than once in the mapping, so changing it would change each use.")
     if "java" in (definition.attrs().get("TEMPLATENAME", "") + definition.attrs().get("TYPE", "")).lower():
         raise ChangeRefused("Informatica does not allow Java transformations to be changed in an export.")
+    if any("CRCVALUE" in x.attrs() for x in (inst, definition)):
+        raise ChangeRefused(f"{name} carries a CRCVALUE code, and PowerCenter refuses to import it after a change. Correct it in Designer.")
+    return inst, definition
+
+
+def _place(mapping: Element, c: Change) -> tuple[Element, str]:
+    """The element and attribute that hold the value to change."""
+    inst, definition = own_definition(mapping, c.transformation)
     low = c.name.lower()
 
     def named(el: Element, tag: str) -> list[Element]:
@@ -88,14 +96,13 @@ def _place(adapter: PowerCenterAdapter, mapping: Element, c: Change) -> tuple[El
         raise ChangeRefused(f"CrossSight does not change {c.name} of {c.transformation}.")
     if attr not in el.attrs():
         raise ChangeRefused(f"{c.where} has no value in the export to change.")
-    for x in (definition, inst, el):
-        if "CRCVALUE" in x.attrs():
-            raise ChangeRefused(f"{c.transformation} carries a CRCVALUE code, and PowerCenter refuses to import it after a change. Correct it in Designer.")
+    if "CRCVALUE" in el.attrs():
+        raise ChangeRefused(f"{c.where} carries a CRCVALUE code, and PowerCenter refuses to import it after a change. Correct it in Designer.")
     return el, attr
 
 
-def apply(adapter: PowerCenterAdapter, identity: tuple[str, str, str], changes: list[Change]) -> bytes:
-    """The export with exactly these changes. Fills in each change's `before` and `line` from the file."""
+def editable_mapping(adapter: PowerCenterAdapter, identity: tuple[str, str, str]) -> Element:
+    """The mapping's element, when Informatica allows this mapping to be changed in an export."""
     doc, mapping = adapter.doc, adapter.element(*identity)
     holders = [doc.root, *doc.root.find("REPOSITORY"), *(f for r, n, f in adapter.folders if (r, n) == identity[:2]), mapping]
     if any("CRCVALUE" in h.attrs() for h in holders):
@@ -105,9 +112,15 @@ def apply(adapter: PowerCenterAdapter, identity: tuple[str, str, str], changes: 
     kinds += " " + " ".join(x.attrs().get("DATABASETYPE", "") for _, _, f in adapter.folders for x in f.find("SOURCE") + f.find("TARGET") if x.attrs().get("NAME") in used)
     if _NOT_MODIFIABLE.search(kinds):
         raise ChangeRefused("Informatica does not allow mappings with PeopleSoft, SAP or Siebel objects to be changed in an export. Correct it in Designer.")
+    return mapping
+
+
+def apply(adapter: PowerCenterAdapter, identity: tuple[str, str, str], changes: list[Change]) -> bytes:
+    """The export with exactly these changes. Fills in each change's `before` and `line` from the file."""
+    doc, mapping = adapter.doc, editable_mapping(adapter, identity)
     edits: list[tuple[int, int, str]] = []
     for c in changes:
-        el, attr = _place(adapter, mapping, c)
+        el, attr = _place(mapping, c)
         actual = el.attrs()[attr]
         if not same(actual, c.before):
             raise ChangeRefused(f"The current value of {c.where} is not what the proposal says it is.")

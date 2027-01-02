@@ -10,6 +10,7 @@ from typing import Any
 
 from ...security.redact import MASK, redact
 from ..adapters.powercenter import PowerCenterAdapter
+from ..adapters.powercenter_rebuild import rebuild
 from ..adapters.powercenter_edit import FIELDS, PORT_FIELDS, PROPERTIES, Change, ChangeRefused, apply
 from ..expression import ExpressionError, date_fits, parse, type_of
 from ..expression_checks import check_logic, computed
@@ -18,9 +19,12 @@ from ..lossless import Document, LosslessError
 from ..model import Finding, Mapping
 from ..references import called, parameters
 from .decide import INPUT_VALUE, Decision, why_not_editable
+from .rebuild import CODES, Plan, differences
 
 MAX_CHANGES = 20
 MAX_TEXT = 8000
+NOT_RUN = ({"check": "PowerCenter accepts the file", "status": "not_run", "detail": "Import it into a non-production folder and validate it in Designer."},
+           {"check": "The mapping runs and gives the right rows", "status": "not_run", "detail": "No test run was made."})
 _CHOICES = {"join type": ("Normal Join", "Master Outer Join", "Detail Outer Join", "Full Outer Join"),
             "lookup policy on multiple match": ("Use First Value", "Use Last Value", "Use Any Value", "Report Error")}
 
@@ -109,6 +113,41 @@ def _date_checks(changes: list[Change], facts: dict[str, str]) -> list[dict[str,
     return out
 
 
+def verify_rebuild(adapter: PowerCenterAdapter, identity: tuple[str, str, str], before: list[Finding], plan: Plan,
+                   others: dict[int, PowerCenterAdapter]) -> Result:
+    """Write the planned pieces into a copy, read it back, and compare it with the plan. `others`: the exports pieces are copied from."""
+    r = Result()
+    n = len(plan.parts)
+    name = "The missing pieces are put right and nothing else changed"
+    try:
+        data = rebuild(adapter, identity, plan, others)
+        new = PowerCenterAdapter(Document(data)).mapping(*identity)
+        if off := differences(plan.mapping, new):
+            raise LosslessError(f"The new file does not match the plan in {', '.join(off[:5])}.")
+    except (ChangeRefused, LosslessError) as exc:
+        r.checks.append({"check": name, "status": "failed", "detail": str(exc)})
+        r.problems.append(str(exc))
+        return r
+    r.checks.append({"check": name, "status": "passed", "detail": f"{n} piece{'s' * (n != 1)}. Both files were read again and differ only in "
+                     f"{'them' if n != 1 else 'it'}, and the mapping read from the new file is the planned one."})
+    had, has = Counter(map(_key, before)), Counter(map(_key, after := all_findings(new)))
+    fresh = [f for f in after if f.severity != "info" and has[_key(f)] > had[_key(f)]]
+    bad = [f"Putting the pieces right would cause a new fault: {f.message}" for f in fresh]
+    r.checks.append({"check": "The rebuilt mapping has no new fault", "status": "failed" if bad else "passed",
+                     "detail": " ".join(bad) or "The structure, expressions, conditions and datatypes were checked again."})
+    r.problems += bad
+    structural = {_key(f) for f in before if f.code in CODES}
+    left = len(structural & has.keys())
+    gone = len(structural) - left
+    r.checks.append({"check": "The faults in the structure are gone", "status": "passed" if gone else "failed",
+                     "detail": f"{gone} of {len(structural)} found before are gone." + (f" {left} elsewhere in the mapping are not part of this repair." if left else "")})
+    if not gone:
+        r.problems.append("None of the faults in the structure is gone.")
+    if not r.problems:
+        r.data = data
+    return r
+
+
 def verify(adapter: PowerCenterAdapter, identity: tuple[str, str, str], m: Mapping, before: list[Finding], decision: Decision, changes: list[Change],
            facts: dict[str, str] | None = None) -> Result:
     r = Result()
@@ -146,8 +185,7 @@ def verify(adapter: PowerCenterAdapter, identity: tuple[str, str, str], m: Mappi
         r.checks.append(d)
         if d["status"] == "failed":
             r.problems.append(d["detail"])
-    r.checks += [{"check": "PowerCenter accepts the file", "status": "not_run", "detail": "Import it into a non-production folder and validate it in Designer."},
-                 {"check": "The mapping runs and gives the right rows", "status": "not_run", "detail": "No test run was made."}]
+    r.checks += [dict(c) for c in NOT_RUN]
     if not r.problems:
         r.data = data
     return r

@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import difflib
 import re
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from ..expression_checks import computed
 from ..graph import Graph
 from ..model import OPAQUE_KINDS, Finding, Mapping
+from . import rebuild
 
 MAPPING_REPAIRS = ("expression_repair", "transformation_repair", "mapping_reconstruction")
 # Faults a changed expression, condition or property can correct. The others need a port, a link or a
@@ -49,6 +51,8 @@ class Decision:
     left_out: list[dict[str, Any]] = field(default_factory=list)  # found, but not something this can repair
     needs: list[dict[str, str]] = field(default_factory=list)  # {"name", "question"}
     checklist: list[str] = field(default_factory=list)
+    parts: list[dict[str, Any]] = field(default_factory=list)  # ports, links and transformations to put back first
+    use_claude: bool = True  # False: the parts alone correct what was found
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -141,8 +145,8 @@ def decide(m: Mapping, findings: list[Finding], *, incident: IncidentContext | N
     blocking = [f for f in cannot if f.severity == "error" and (not start or f.transformation in ("", start))]
     if blocking:
         return Decision("mapping_reconstruction", "refused",
-                        "The mapping has faults in its structure, such as a missing port or a broken link. They need a port, link or transformation to be "
-                        "added or removed, which CrossSight does not do yet. Nothing was changed.", faults=faults, left_out=left_out)
+                        "The mapping has faults in its structure, such as a missing port or a broken link. CrossSight can't put back what is "
+                        "missing. Nothing was changed.", faults=faults, left_out=left_out)
     if not can and not problem.strip() and not (incident and start):
         if cannot:
             return Decision("mapping_reconstruction", "refused", "What was found can't be corrected by changing an expression or a condition.", left_out=left_out)
@@ -170,3 +174,38 @@ def decide(m: Mapping, findings: list[Finding], *, incident: IncidentContext | N
         "The checks found no fault in the mapping itself, so a correction rests on the failure in the log." if incident else \
         "The checks found no fault in the mapping itself, so a correction rests on your description."
     return Decision(kind, "ready", reason, scope, faults, left_out)
+
+
+def assess(m: Mapping, findings: list[Finding], check: Callable[[Mapping], list[Finding]], *, others: list[rebuild.Other] | None = None,
+           incident: IncidentContext | None = None, transformation: str = "", problem: str = "",
+           facts: dict[str, str] | None = None) -> tuple[Decision, rebuild.Plan | None]:
+    """The decision for the whole mapping: first which pieces are put back, then what is left to correct."""
+    asked = dict(incident=incident, transformation=transformation, problem=problem, facts=facts)
+    first = decide(m, findings, **asked)
+    structural = [Finding(**f) for f in first.left_out if f["code"] in rebuild.CODES]
+    if not structural:
+        return first, None
+    plan = rebuild.plan(m, structural, check, others or [], facts or {})
+    parts = [p.to_dict() for p in plan.parts]
+    kind = "mapping_reconstruction"
+    if plan.unsolved:
+        return Decision(kind, "refused", "CrossSight can't put this mapping back together. " + " ".join(dict.fromkeys(plan.unsolved)) + " Nothing was changed.",
+                        left_out=first.left_out), None
+    if plan.needs and (plan.parts or first.status != "ready"):
+        return Decision(kind, "needs_information", "Something is missing from the mapping, and neither the mapping nor another stored version shows what it was. "
+                        "CrossSight does not guess it.", first.scope, left_out=first.left_out, needs=plan.needs, parts=parts), None
+    if not plan.parts:
+        return first, None
+    now = check(plan.mapping)
+    rest = decide(plan.mapping, now, **asked)
+    number = f"{len(parts)} missing or wrong piece{'s' * (len(parts) != 1)} of the mapping can be put right."
+    if rest.status == "needs_information" or (rest.status == "refused" and rest.repair_type == kind and any(f["severity"] == "error" for f in rest.left_out)):
+        rest.repair_type, rest.parts = kind, parts
+        return rest, None
+    # Claude is only asked about expressions that are still wrong, or about what the log or the engineer adds.
+    claude = rest.status == "ready" and bool(rest.faults or problem.strip() or (incident and incident.expression))
+    if claude:
+        return replace(rest, repair_type=kind, reason=f"{number} {rest.reason}", parts=parts), plan
+    if len(rest.faults) > MAX_FAULTS:
+        return replace(rest, repair_type=kind, parts=parts), None
+    return Decision(kind, "ready", number, list(dict.fromkeys(p.transformation for p in plan.parts)), left_out=rest.left_out, parts=parts, use_claude=False), plan

@@ -76,9 +76,15 @@ For a stored PowerCenter mapping, CrossSight can propose small changes to expres
 (`backend/app/mapping/repair/`, `app/services/repairs.py`, screens under `/repairs`).
 
 - Fixed rules decide first, without Claude, whether the mapping should change at all. If a value is missing (such as a run's
-  parameter), the repair asks for it. Missing ports, links and transformations are refused for now.
-- Claude then proposes a change list for the named transformations. CrossSight applies it to a copy of the original file, proves
+  parameter), the repair asks for it.
+- Missing ports, broken links and missing transformations are put back first, also without Claude (`repair/rebuild.py`). Each
+  piece comes from the mapping itself when that leaves one answer, from another uploaded version word for word, or from an
+  engineer's answer. Anything else is asked for. Proposed versions are never used as a source. A lost piece that left no trace
+  in the mapping can't be noticed.
+- Claude is called only when an expression or condition is still wrong after that, or when the log or your description points at one.
+  It proposes a change list for the named transformations. CrossSight applies it to a copy of the original file, proves
   that nothing else changed, and checks the mapping again. A proposal that fails gets one correction round, then is refused.
+- `GET /api/v1/repairs/{id}/package` gives a ZIP with both files, the changes, the checks and a SHA-256 for each file.
 - A proposed file is a new version marked as proposed. The original stays as it is. Nothing is sent to PowerCenter, and the
   import and test run are always shown as not run.
 - Not changed: SQL overrides, source filters, reusable objects, mapplets, sources, targets, and exports that PowerCenter would

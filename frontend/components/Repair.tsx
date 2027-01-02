@@ -17,21 +17,29 @@ export function RepairBadge({ status }: { status: RepairStatus }) {
   return <span className={`badge ${STATUS[status][1]}`}>{STATUS[status][0]}</span>;
 }
 
+const PART = { port: "Port", link: "Link into", transformation: "Transformation" };
+
 /** What was found, and why a repair fits or doesn't. */
 export function Decision({ d }: { d: RepairDecision }) {
   return (
     <>
       <p><b>{REPAIR_TEXT[d.repair_type] ?? d.repair_type}.</b> {d.reason}</p>
+      {(d.parts ?? []).length > 0 && (
+        <>
+          <h3>{d.status === "ready" ? "Will be put right from what is known" : "Known so far"}</h3>
+          <ul>{d.parts!.map((p, i) => <li key={i}><b>{PART[p.kind]} {p.kind === "transformation" ? p.name : `${p.transformation}.${p.name}`}:</b> {p.before && <><code>{p.before}</code> to </>}<code>{p.after || "removed"}</code>. <span className="muted">{p.reason}</span></li>)}</ul>
+        </>
+      )}
       {d.faults.length > 0 && (<><h3>Can be corrected</h3><ul>{d.faults.map((f) => <li key={f.id}>{f.message} {f.line > 0 && <span className="muted">line {f.line}</span>}</li>)}</ul></>)}
       {d.left_out.length > 0 && (
-        <><h3>Also found, but not something CrossSight can correct</h3><ul>{d.left_out.map((f, i) => <li key={i}>{f.message} {f.line > 0 && <span className="muted">line {f.line}</span>}</li>)}</ul></>
+        <><h3>{d.status === "needs_information" ? "What was found" : "Also found, but not something CrossSight can correct"}</h3><ul>{d.left_out.map((f, i) => <li key={i}>{f.message} {f.line > 0 && <span className="muted">line {f.line}</span>}</li>)}</ul></>
       )}
       {d.checklist.length > 0 && (<><h3>What to do instead</h3><ul>{d.checklist.map((c, i) => <li key={i}>{c}</li>)}</ul></>)}
     </>
   );
 }
 
-/** Choose what to repair, see the decision (free), then ask for a proposal (one or two Claude calls). */
+/** Choose what to repair, see the decision (free), then ask for a proposal (at most two Claude calls). */
 export function RepairStart({ versionId, incidentId, transformations }: { versionId: string; incidentId: string | null; transformations: string[] }) {
   const { me } = useSession();
   const router = useRouter();
@@ -52,7 +60,7 @@ export function RepairStart({ versionId, incidentId, transformations }: { versio
         if (gone) return;
         setD(x); setErr(null);
         // Keep a question on screen once its answer is typed.
-        setAsked((old) => [...old, ...x.needs.filter((n) => n.name !== "transformation" && !old.some((o) => o.name === n.name))]);
+        setAsked((old) => [...old.map((o) => x.needs.find((n) => n.name === o.name) ?? o), ...x.needs.filter((n) => n.name !== "transformation" && n.name !== "export" && !old.some((o) => o.name === n.name))]);
       }).catch((e) => { if (!gone) setErr((e as Error).message); });
     }, 300);
     return () => { gone = true; clearTimeout(timer); };
@@ -69,7 +77,7 @@ export function RepairStart({ versionId, incidentId, transformations }: { versio
     <div className="panel" id="repair">
       <h2>Repair</h2>
       <p className="muted">
-        CrossSight can propose small changes to expressions and conditions. It makes a new file for you to review; the original stays as it is, and nothing is sent to PowerCenter.
+        CrossSight can propose small changes to expressions and conditions, and put back missing ports, links and transformations. It makes a new file for you to review; the original stays as it is, and nothing is sent to PowerCenter.
         {incidentId && <> This repair is for <Link href={`/incidents/${incidentId}`}>an incident</Link>.</>}
       </p>
       <div className="form-grid">
@@ -80,7 +88,7 @@ export function RepairStart({ versionId, incidentId, transformations }: { versio
           </select>
         </label>
         {asked.map((n) => (
-          <label key={n.name}>{n.question}
+          <label key={n.name} style={n.question.length > 120 ? { gridColumn: "1 / -1" } : undefined}>{n.question}
             <input value={facts[n.name] ?? ""} maxLength={500} onChange={(e) => setFacts({ ...facts, [n.name]: e.target.value })} />
           </label>
         ))}
@@ -90,9 +98,10 @@ export function RepairStart({ versionId, incidentId, transformations }: { versio
       </label>
       {d && <Decision d={d} />}
       {d?.needs.some((n) => n.name === "transformation") && <p>Choose the transformation above.</p>}
+      {d?.needs.filter((n) => n.name === "export").map((n) => <p key={n.name}>{n.question} <Link href="/mappings">Upload an export</Link></p>)}
       {err && <div className="banner err">{err}</div>}
       {can(me, "mappings:repair")
-        ? <button type="button" disabled={busy || d?.status !== "ready"} onClick={start}>{busy ? "Starting…" : "Propose a repair with Claude"}</button>
+        ? <button type="button" disabled={busy || d?.status !== "ready"} onClick={start}>{busy ? "Starting…" : d?.use_claude === false ? "Make the repaired file" : "Propose a repair with Claude"}</button>
         : <p className="muted">Your role can read repairs but not start one.</p>}
     </div>
   );

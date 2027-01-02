@@ -120,7 +120,7 @@ FAULTS = {
         [chg("EXP_SALES", "expression", "v_AMOUNT", "IIF(ISNULL(AMOUNT_TXT), 0, TO_DECIMAL(AMOUNT_TXT, 2)", AMOUNT),
          chg("EXP_SALES", "expression", "TOTAL", "v_AMOUNTS * IIF(ISNULL(QTY, 0, QTY)", TOTAL)]),
 }
-REFUSED = {
+STRUCTURE = {  # put back by test_mapping_rebuild.py
     "missing port": raw('<TRANSFORMFIELD DATATYPE="decimal" DEFAULTVALUE="" EXPRESSION="QTY" EXPRESSIONTYPE="GENERAL" NAME="QTY" PORTTYPE="INPUT" '
                         'PRECISION="10" SCALE="0"/>', ""),
     "broken transformation link": raw('FROMFIELD="SEGMENT" FROMINSTANCE="LKP_CUST"', 'FROMFIELD="SEGMENT_OLD" FROMINSTANCE="LKP_CUST"'),
@@ -147,13 +147,6 @@ def test_planted_fault_is_found_and_its_repair_accepted(name):
     assert real_errors(r.data) == []
     if "mismatch" not in name:
         assert r.data == BASE  # back to the sound file, byte for byte
-
-
-@pytest.mark.parametrize("name", REFUSED)
-def test_structural_fault_is_refused_not_guessed(name):
-    _, m = load(REFUSED[name])
-    d = decide(m, all_findings(m))
-    assert (d.status, d.repair_type) == ("refused", "mapping_reconstruction") and "Nothing was changed" in d.reason
 
 
 # --- what a proposal may not do ---------------------------------------------------------------------------
